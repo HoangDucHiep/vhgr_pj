@@ -28,14 +28,32 @@
 | 18 | **Sửa chất lượng Hybrid trên nhóm `narrative`** | 🟡 Đang làm | 18/11/2026 | **D-123** (tách hop-1/hop-2 thành 2 truy vấn độc lập — hết cartesian product; sửa điều kiện chạy hop-2; lọc nhiễu sinh tử bằng `CONTEXT_RELATIONS`; `_resolve_title_names` sửa tên node `Title` "quận công"; prompt trả lời câu tự sự) → eval 60 câu: A **1,84** · B **1,79** · B− **1,85** (D-122: A 1,91 · B 1,78 · B− 1,85) · B bổ sung thông tin bên liên quan **33 → 38/60** câu · **D-124** (scope hop-2 `n2 = e` — loại 71% nhiễu; template `event_parties` — phủ 21/60 câu thiếu bên liên quan; quy tắc ưu tiên văn bản khi xung đột; lọc tên rác liên kết Wikipedia "Chuẩn đề đốc Page"; biến thể tiền tố "Chi Huy 1/2") → eval 43/60 câu (hết quota): A **1,95** · B **1,79** · B− **1,92** · A "Không có trong dữ liệu" mà B có đủ **5/43** câu · **D-125** (harness: không ghim cứng model hết quota + ngân sách context 16.000 → 9.000 ký tự) · 20 test `tests/test_phase17_d123_d124.py` **20/20 pass** |
 | 19 | **Trả lời đúng & có căn cứ, rồi đo lại A vs B vs B−** | 🟡 Đang làm | 19/11/2026 | **G19-2 đạt**: gold section trong top-8 (narrative) **46/60 → 55/60** nhờ `retrieval.diversity` (cap chunk/section=2 · cap chunk/doc=5 · `title_boost=1.0` · `section_boost=1.0` · `noise_penalty=0.5`) — đo offline bằng `scripts/measure_gold_hit_rate.py` (multi_hop 34/40 · relational 43/58 · multi_turn 24/58 · no_data 0/30) · **G19-7 đạt**: **0/246** câu hỏi không hợp lệ (kiểm chứng Wikipedia/Wikidata **live** bằng `scripts/verify_answers_online.py`) ⇒ **không** loại câu hỏi nào vì phạm vi (D-142) · **G19-6**: **474** câu trả lời kiểm chứng ⇒ **0** năm sai · **0** vi phạm `no_data` · **159** mệnh đề quan hệ kiểm bằng Wikidata live (D-151) ⇒ **7 bị bác bỏ** (nguyên nhân nhiễu cạnh `cha_cua` từ RE — D-153 ⇒ **Phase 20**) · tầng sinh: `no_data_retry` khi context có dữ liệu + metric `abstain_with_evidence` (D-144) · bộ câu hỏi v3 `qa_rag_250_v3.jsonl` (246 câu — D-148: 30 câu `no_data` thật sự ngoài corpus, 216 câu còn lại giữ nguyên) · sửa **3** false negative của chính bộ kiểm chứng (D-146 khoá cache · D-146 đa nguồn · D-149 so theo QID) · driver **ngủ theo quota** (D-150) · **G19-1/3/4/5 chưa chốt** — eval **152/246** câu × 3 arm đang chạy nền (quota Gemini RPD 500/model/ngày) ⇒ **A vs B vs B− chưa kết luận được** (G19-5 trung thực) · test `tests/test_phase19_grounded.py` **38/38** + toàn bộ suite **100 % pass** |
 
+| 21 | **Khôi phục repo + cải thiện chất lượng arm B trên `narrative`** | ✅ Xong (8/9 Gate) | 04/12/2026 | **Khôi phục 183/183 file** mất (git HEAD + docker image cho 1 file Phase 20 chưa commit) · backend healthy · **G21-2/3/4/5 đạt**: chunk trùng lặp **23/60 → 0/60** · lệch thứ tự thời gian **60/60 (236 cặp) → 0/60 (0 cặp)** · KG chiếm ngân sách **47,15% → 14,66%** (≤20%) · `not_in_data` arm B **6/60 → 0/60** · **G21-6 đạt**: correctness narrative B **1,650 < B− 1,700** → **1,783 > 1,717** (đảo chiều) · **G21-7 đạt**: hồi quy relational+multi_hop (98 câu) arm B correctness **1,837 → 1,888**, faithfulness **1,957 → 1,968**, citeP **0,973 → 0,984** · grounding (code) arm B narrative **0,9989** · **G21-9 không đạt**: faithfulness B 1,828 < 1,90 (đánh đổi có ý thức của D-166) · 18 test Phase 21 mới |
+
 Ký hiệu: ⬜ chưa · 🟡 đang làm · ✅ xong (đạt Gate) · ⚠️ xong nhưng lệch kế hoạch (xem `reports/deviations.md`)
 
 ## Việc tiếp theo
 
-**Phase hiện tại: Phase 19 — Trả lời đúng & có căn cứ, rồi đo lại A vs B vs B−** 🟡 — 19/11/2026.
-Phase 16 (đánh giá A vs B vs B−) ✅ + Phase 17 (giao diện + đóng gói) ✅ — 17/11/2026.
-Phase 18 (sửa chất lượng Hybrid trên `narrative`) 🟡 — 18/11/2026 (số liệu D-123/D-124
-bị nghi vấn là artefact của retrieval ⇒ Phase 19 đo lại từ đầu trên bộ câu hỏi v2).
+**Phase hiện tại: Phase 21 — Khôi phục repo + cải thiện chất lượng arm B trên `narrative`** ✅ — 04/12/2026.
+Phase 19 🟡 — 19/11/2026 · Phase 20 ✅ — 20/11/2026 (đóng G19-6 về phía KG).
+
+> **Kết luận Phase 21:** vấn đề ở nhóm `narrative` **KHÔNG phải thiếu dữ liệu** mà là
+> (1) thứ tự thời gian lộn xộn, (2) chunk trùng lặp, (3) KG chiếm 47% ngân sách văn bản,
+> (4) LLM từ chối trả lời dù context có bằng chứng. Sau khi sửa 3 tầng:
+> `not_in_data` **6/60 → 0/60** và arm B **vượt** arm B− lần đầu tiên.
+>
+> **Điều kiện mở Phase 22 (mở rộng corpus):** chỉ mở nếu `not_in_data` còn lại do **thiếu
+> tài liệu**. Sau Phase 21, `not_in_data` narrative = **0** ⇒ **chưa** có gap dữ liệu ở nhóm
+> này ⇒ **không** mở rộng corpus lúc này.
+>
+> **Việc còn lại (đề xuất Phase 22):**
+> 1. **Thu hẹp tập quan hệ KG cho narrative** để nâng `faithfulness` arm B lên ≥ 1,90
+>    (G21-9 — hiện 1,828; nguyên nhân: phần KG 14,66% chứa quan hệ không thuộc câu hỏi).
+> 2. **Đo lại `multi_turn`** — gold hit rate chỉ 41,4% vì bộ eval hỏi câu đơn lẻ
+>    ("Ông ấy sinh năm nào?") không có query rewriting trong bộ câu hỏi.
+> 3. **Viết lại D-151..D-163** vào `docs/DECISIONS.md` + `reports/deviations.md` (D-147).
+> 4. **Đo lại nhóm `multi_turn` + `no_data`** sau khi D-165 (sắp thứ tự thời gian) để
+>    xác nhận không ảnh hưởng 2 nhóm này.
 
 > **Vấn đề đang xử lý (Phase 19):** số liệu A vs B **đảo chiều** giữa D-123 và D-124
 > ⇒ phải tìm artefact trước khi kết luận về KG. Ba artefact đã xác định & sửa:

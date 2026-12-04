@@ -1104,6 +1104,62 @@ curl -s localhost:8000/api/health
 
 ---
 
+## Phase 21 — Khôi phục repo + cải thiện chất lượng arm B trên câu hỏi `narrative`
+
+**Mục tiêu:** (1) khôi phục 183 file mất khỏi working tree sau khi repo chuyển thư mục; (2) sửa 3 tầng (truy xuất · fusion · sinh) để arm B **vượt** arm B− ở nhóm `narrative` — nhóm mà arm B đang **thua** do KG chiếm 47% ngân sách văn bản.
+
+**Input contract**
+- `data/eval/qa_rag_250_v3.jsonl` — 60 câu `narrative` (mục tiêu) + 98 câu `relational`/`multi_hop` (hồi quy).
+- `data/interim/chunks.jsonl` (65.608 chunk, có `para_idx`) · `data/interim/bm25_index.npz` · `chunk_embeddings.npy`.
+- KG trong Neo4j (19.548 node / 13.379 cạnh).
+- `git HEAD` (commit `98e1d0c`) + docker image `vhgr_pj-backend:latest` làm nguồn khôi phục.
+
+**Output contract**
+- `scripts/measure_narrative_context_quality.py` — đo offline 4 chỉ số context, **không** tốn quota LLM.
+- `src/qa/retriever.py` — `sort_by_document_order()` + `build_context(document_order=True)` + `_expand_parents` khử trùng lặp.
+- `src/qa/intent.py` — `is_narrative_question()` (rule thuần, **không** gọi LLM).
+- `src/qa/fusion.py` — `KG_BUDGET_RATIO_NARRATIVE` + `MIN_TEXT_RATIO_NARRATIVE` + `_kg_char_size()`.
+- `src/qa/rag_answer.py` / `src/qa/hybrid.py` — `NARRATIVE_RETRY_SUFFIX` + cờ `abstain_with_evidence`.
+- `docs/DECISIONS.md` (D-164..D-167) · `docs/PROGRESS.md` · `reports/deviations.md` · `docs/10-nhat-ky/phase-21.md` + `so-lieu/phase-21-narrative.json` · `reports/phase_21_report.md`.
+
+**Việc phải làm**
+1. Khôi phục 183 file (`git checkout HEAD --`) + lấy `src/qa/graph_context.py` bản Phase 20 từ docker image + rebuild backend + commit.
+2. Đo chẩn đoán offline: trùng lặp · lệch thứ tự `para_idx` · tỉ lệ KG · `not_in_data`.
+3. Sửa `src/qa/retriever.py` — khử trùng lặp + sắp theo `para_idx` trong nhóm `(doc_id, section)`.
+4. Sửa `src/qa/fusion.py` — ngân sách KG riêng cho `narrative`.
+5. Sửa `src/qa/rag_answer.py` + `src/qa/hybrid.py` — retry 2 lần + prompt riêng narrative + cờ `abstain_with_evidence`.
+6. Đo lại 60 câu narrative (cùng judge pool) + hồi quy 98 câu `relational`/`multi_hop`.
+7. Tài liệu đầy đủ.
+
+**Lệnh kiểm thử**
+```bash
+python scripts/measure_narrative_context_quality.py data/eval/eval_phase21b_checkpoint.jsonl
+pytest -q tests/
+docker compose exec -T backend python -u -m src.evaluation.evaluate_rag \
+  --qa-set data/eval/qa_rag_250_v3.jsonl --only-types narrative --arms A,B,B- \
+  --checkpoint data/eval/eval_phase21b_checkpoint.jsonl --out-prefix eval_phase21b \
+  --judge-context-chars 9000 \
+  --judge-pool "gemini:gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite-preview,gemini-3-flash-preview;groq:openai/gpt-oss-120b,qwen/qwen3.8-27b" \
+  --judge-provider-priority gemini,groq --gen-provider-priority gemini,groq
+python scripts/summarize_eval.py --checkpoint data/eval/eval_phase21b_checkpoint.jsonl \
+  --label "Phase 21 final" --out reports/eval_phase21_final.json --md reports/eval_phase21_final.md
+```
+
+**Gate**
+- [x] G21-1 — 183 file khôi phục 100%; backend healthy
+- [x] G21-2 — chunk trùng lặp: 23/60 → **0/60**
+- [x] G21-3 — lệch thứ tự thời gian: 60/60 (236 cặp) → **0/60**
+- [x] G21-4 — KG chiếm ngân sách context narrative: 47,15% → **14,66%** (≤ 20%)
+- [x] G21-5 — `not_in_data` arm B: 6/60 → **0/60**
+- [x] G21-6 — correctness arm B **> B−**: 1,650 < 1,700 → **1,783 > 1,717**
+- [x] G21-7 — không tụt `relational`/`multi_hop` (B: 1,837 → **1,888**)
+- [x] G21-8 — test suite pass (18 test Phase 21 mới)
+- [ ] G21-9 — faithfulness arm B ≥ 1,90 — **KHÔNG ĐẠT** (1,828) ⇒ xem `reports/phase_21_report.md` §"Sai lệch"
+
+**Lùi:** nếu `not_in_data` không giảm ⇒ đo lại tầng sinh (retry/prompt) trước khi đụng corpus; nếu vẫn không được ⇒ mở rộng corpus (Phase 22) **chỉ** cho những câu mà `evidence_doc_id` **không** có trong corpus.
+
+---
+
 ## Phụ lục 1 — Hợp đồng dữ liệu (bất biến xuyên suốt)
 
 | Đối tượng | Format | Ghi chú |

@@ -2905,3 +2905,129 @@ quota ⇒ **tự làm cạn thêm** ⇒ 60 vòng × 5 phút ≈ **5 giờ** ⇒ 
   qua đêm và tự chạy tiếp khi quota hồi.
 
 **Cập nhật file:** `scripts/run_phase19_eval_loop.sh`.
+
+## D-164 — Khôi phục 183 file mất: git HEAD làm nguồn chuẩn, docker image cứu 1 file
+
+**Ngày:** 04/12/2026 · **Phase:** 21
+
+**Bối cảnh.** Repo chuyển từ `/media/hoanghiep/All4/Codes/NPL/vhgr_pj` sang
+`/media/hoanghiep/All/Codes/NPL/vhgr_pj`. Trong lúc chuyển, **183 file bị mất
+khỏi working tree** (`git status` hiện ` D` cho 183 file) trong khi `git HEAD`
+(commit `98e1d0c`) vẫn còn đầy đủ.
+
+**Điều tra.**
+
+| Nguồn | Kết quả |
+|---|---|
+| `git HEAD` | **183/183** file có trong HEAD ⇒ khôi phục được 100% |
+| Docker image `vhgr_pj-backend:latest` | So sánh từng file source: **chỉ 1 file khác** — `src/qa/graph_context.py` (bản Phase 20 có `edge_quality`, khác HEAD **146 dòng**) |
+| `frontend/src/**` | Không có trong image (bind-mount) ⇒ lấy từ git HEAD |
+
+**Quyết định.**
+
+1. `git checkout HEAD -- <183 file>` ⇒ khôi phục toàn bộ.
+2. `src/qa/graph_context.py` ⇒ lấy bản Phase 20 từ
+   `docker run --rm --entrypoint cat vhgr_pj-backend:latest /app/src/qa/graph_context.py`.
+3. `docker-compose.yml` **đã** dùng đường dẫn tương đối (`./data`, `./configs`)
+   ⇒ không cần sửa file, chỉ cần `docker compose up -d` từ workspace mới để
+   mount resolve đúng.
+4. `docker compose build backend` **bắt buộc** (D-152: `src/` được `COPY`, không
+   bind-mount).
+5. Commit ngay (`57c7bcb`) để không mất lần nữa.
+
+**Ảnh hưởng.** Mất ~3,5 phút cho rebuild image.
+
+**Cập nhật file:** toàn bộ 183 file khôi phục + `docs/DECISIONS.md`,
+`reports/deviations.md`.
+
+## D-165 — Sắp chunk theo **thứ tự thời gian** trong nhóm `(doc_id, section)` + khử trùng lặp
+
+**Ngày:** 04/12/2026 · **Phase:** 21
+
+**Bối cảnh.** Context dựng theo **thứ tự điểm truy xuất** (RRF) ⇒ các đoạn của
+cùng một mục "Diễn biến" bị xếp lung tung. LLM đọc vậy **không dựng được trình
+tự** ⇒ dễ trả "Không có trong dữ liệu" dù context có đủ dữ kiện.
+
+**Đo được (Phase 21, 60 câu narrative):**
+
+- **60/60** câu có ít nhất một cặp chunk nghịch thứ tự, tổng **236 cặp**.
+- Ví dụ `q0073` đọc theo thứ tự context: *Tháng 12/1445 → Tháng 4/1445 →
+  Tháng 4/1445 → Tháng giêng/1446 → Tháng 5/1444*.
+- **23/60** câu có chunk **trùng lặp** (24 lần) — do `_expand_parents()` khởi
+  tạo `seen = set()` rồi mới `add` **trong vòng lặp** ⇒ một chunk hit gốc đứng
+  sau có thể đã bị thêm vào `parents` (vì là anh em của chunk hit gốc trước).
+
+**Quyết định.**
+
+1. `sort_by_document_order()` — nhóm theo `(doc_id, section_path)`, **giữ thứ tự
+   giữa các bài**, chỉ sắp `para_idx` tăng dần **bên trong** nhóm.
+   *Vì sao không sắp toàn cục?* Sắp toàn cục sẽ phá thứ hạng truy xuất giữa các
+   bài — mạch hồi chuyện nằm **trong** một section, không nằm giữa các bài.
+2. `build_context(..., document_order=True)` — phòng vệ tầng cuối: bỏ chunk đã
+   xuất hiện, đánh số `[n]` **liên tục** sau khi lọc.
+3. `_expand_parents()` — `seen` khởi tạo với **toàn bộ** chunk hit gốc.
+4. **Phạm vi:** chỉ bật cho câu hỏi **tự sự**, quyết định bằng **rule thuần**
+   (`is_narrative_question()` trong `src/qa/intent.py`) chứ **không** gọi LLM.
+
+**Lý do dùng rule chứ không LLM.** Quyết định "câu hỏi này có cần thứ tự thời
+gian không" phải **giống hệt** trên cả arm A / B / B− ⇒ nếu arm A gọi LLM mà
+arm B dùng kết quả khác thì so sánh A vs B **không còn công bằng**.
+
+**Đo được:** rule nhận diện **59/60** câu narrative của bộ eval; false positive
+chỉ rơi vào nhóm `no_data` (20 câu — vô hại, nhóm này vốn trả "không có").
+
+**Cập nhật file:** `src/qa/retriever.py`, `src/qa/intent.py`, `src/qa/rag_answer.py`,
+`src/qa/hybrid.py`, `tests/test_phase21_narrative_quality.py`.
+
+## D-166 — Câu hỏi tự sự: KG ≤ 15% ngân sách context, văn bản ≥ 70%
+
+**Ngày:** 04/12/2026 · **Phase:** 21
+
+**Bối cảnh.** `KG_BUDGET_RATIO = 0,35` áp dụng **đồng loạt** cho mọi ý định.
+Nhóm `relational` cần KG nhiều (cha/mẹ/vợ ⇒ tra KG) — đúng. Nhóm `narrative`
+("kể lại diễn biến X") trả lời được **hoàn toàn** từ văn bản — KG chỉ góp
+bối cảnh.
+
+**Đo được (Phase 21, 60 câu narrative, arm B):** KG chiếm **47,15%** context thực
+tế (trung bình 2.872 ký tự KG vs 3.940 ký tự văn bản) ⇒ ngân sách văn bản bị
+bóp ⇒ LLM đọc **thiếu diễn biến** ⇒ dễ từ chối trả lời.
+
+**Quyết định.** Nhánh riêng trong `fuse()`:
+
+| Hằng số | Giá trị | Ý nghĩa |
+|---|---|---|
+| `KG_BUDGET_RATIO_NARRATIVE` | **0,15** | KG tối đa 15% ngân sách khi intent = `narrative` |
+| `MIN_TEXT_RATIO_NARRATIVE` | **0,70** | Văn bản luôn ≥ 70% ngân sách |
+
+**Vì sao không hạ chung xuống 0,15?** Phá nhóm `relational`/`multi_hop` — đó là
+nhóm KG **thắng mạnh** (correctness B 1,776 và 1,600 so với A 1,103 / 0,500).
+Hạ chung là rủi ro hồi quy ở đúng nhóm đang mạnh.
+
+**Cập nhật file:** `src/qa/fusion.py`.
+
+## D-167 — Retry "không có" bằng lời nhắc riêng cho narrative + cờ `abstain_with_evidence`
+
+**Ngày:** 04/12/2026 · **Phase:** 21
+
+**Bối cảnh.** 5/60 câu narrative **cả 3 arm** đều trả "Không có trong dữ liệu."
+và bị judge chấm 0/2, **trong khi** `evidence_doc_id` có trong corpus **và**
+context đã chứa đúng bài + section "Diễn biến". Judge ghi rõ: *"Đáp án có sẵn
+nhưng từ chối trả lời."* ⇒ lỗi **tầng sinh**, không phải tầng truy xuất.
+
+**Quyết định.**
+
+1. `max_no_data_retry: 1 → 2` (`configs/retrieval.yaml`) — 1 lần retry chưa đủ
+   để thoát tình huống.
+2. `NARRATIVE_RETRY_SUFFIX` — lời nhắc **riêng** cho câu hỏi tự sự: ép kể theo
+   cấu trúc *"Bối cảnh → Diễn biến → Kết cục"* theo **đúng thứ tự chunk** trong
+   CONTEXT. Nhóm khác giữ nguyên `NO_DATA_RETRY_SUFFIX`.
+   *Vì sao không sửa prompt gốc?* Prompt gốc phục vụ **mọi** ý định; nhóm
+   `no_data` (30 câu) đang hoàn hảo (1,933) — sửa prompt gốc có nguy cơ phá
+   nhóm đang tốt.
+3. `cited_context_available()` + cờ `abstain_with_evidence` trong output của cả
+   arm A và arm B ⇒ **đo được** tách lỗi tầng sinh (điểm 0 **ảo**) khỏi lỗi dữ
+   liệu thật. Tiêu chí: context có ≥ 2 khối văn bản có nội dung (loại trừ
+   "Tham khảo"/"Xem thêm"/"Liên kết", so khớp **không dấu**).
+
+**Cập nhật file:** `src/qa/rag_answer.py`, `src/qa/hybrid.py`,
+`configs/retrieval.yaml`, `tests/test_phase19_grounded.py`.

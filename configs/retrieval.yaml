@@ -116,4 +116,7 @@ generation:
   # trong đó 7/16 câu gold section **vẫn nằm trong top-8 context** ⇒ lỗi ở
   # tầng sinh, không phải tầng truy xuất.
   no_data_retry: true
-  max_no_data_retry: 1
+  # Phase 21 — tăng 1 → 2 lần. Đo được: 5/60 câu narrative cả 3 arm đều trả
+  # "Không có trong dữ liệu" dù context **đã chứa** đúng bài + section
+  # "Diễn biến" ⇒ 1 lần retry chưa đủ để thoát tình huống này.
+  max_no_data_retry: 2

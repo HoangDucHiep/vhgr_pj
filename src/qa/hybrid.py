@@ -45,9 +45,10 @@ from src.qa.graph_context import (
     GraphContext,
     GraphContextBuilder,
 )
-from src.qa.intent import IntentResult, classify
+from src.qa.intent import IntentResult, classify, is_narrative_question
 from src.qa.rag_answer import (
     NO_DATA_ANSWER,
+    cited_context_available,
     extract_citations,
     is_no_data,
     load_prompt,
@@ -287,7 +288,15 @@ class HybridAnswerer:
         intent: IntentResult = classify(rewritten, client=self.client)
 
         # 4) Truy xuất văn bản (CÙNG retriever với arm A).
-        results = self.retriever.retrieve(rewritten, top_k=top_k)
+        #
+        # Phase 21 — `document_order`: câu hỏi **tự sự** cần chunk theo thứ
+        # tự thời gian. Dùng **rule thuần** (không gọi LLM) ⇒ cùng quyết
+        # định với arm A và B− ⇒ so sánh A vs B vẫn công bằng.
+        results = self.retriever.retrieve(
+            rewritten,
+            top_k=top_k,
+            document_order=is_narrative_question(rewritten),
+        )
 
         # 5) Context KG.
         graph = GraphContext()
@@ -360,6 +369,13 @@ class HybridAnswerer:
             "context_text": fused.to_text(),
             "intent": intent.to_dict(),
             "fusion_strategy": fused.strategy,
+            # Phase 21 — từ chối trả lời **dù context có bằng chứng** ⇒
+            # điểm 0 là ảo (lỗi tầng sinh), không phải lỗi dữ liệu.
+            "abstain_with_evidence": bool(
+                status == "not_in_data"
+                and fused.text_blocks
+                and cited_context_available(fused.to_text())
+            ),
             "rewritten_question": rewritten,
             "session_id": session.session_id,
             "entities": [
@@ -541,9 +557,21 @@ class HybridAnswerer:
         # --- Phase 19 — retry khi nói "không có" **dù context có dữ liệu** --
         # Xem giải thích ở `src/qa/rag_answer.py` (cùng lý do, cùng cách sửa).
         max_nodata_retry = (
-            int(generation.get("max_no_data_retry", 1))
+            int(generation.get("max_no_data_retry", 2))
             if generation.get("no_data_retry", True)
             else 0
+        )
+        # Phase 21 — câu hỏi **tự sự** dùng lời nhắc riêng (ép kể theo
+        # trình tự thời gian trong CONTEXT).
+        from src.qa.rag_answer import (
+            NARRATIVE_RETRY_SUFFIX,
+            NO_DATA_RETRY_SUFFIX,
+        )
+
+        retry_suffix = (
+            NARRATIVE_RETRY_SUFFIX
+            if is_narrative_question(question)
+            else NO_DATA_RETRY_SUFFIX
         )
         for attempt in range(max_nodata_retry):
             # ⚠️ Phase 19 — sửa lỗi: LLM trả về **rỗng** cũng phải retry
@@ -557,11 +585,9 @@ class HybridAnswerer:
                 "Hybrid: nói 'không có' dù context có dữ liệu — retry ép trả lời %d/%d",
                 attempt + 1, max_nodata_retry,
             )
-            from src.qa.rag_answer import NO_DATA_RETRY_SUFFIX
-
             answer = (
                 self.client.complete(
-                    prompt + NO_DATA_RETRY_SUFFIX.format(no_data=NO_DATA_ANSWER),
+                    prompt + retry_suffix.format(no_data=NO_DATA_ANSWER),
                     temperature=float(generation.get("temperature", 0.0)),
                     max_tokens=int(generation.get("max_tokens", 900)),
                 )

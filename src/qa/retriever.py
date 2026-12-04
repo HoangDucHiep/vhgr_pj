@@ -727,6 +727,7 @@ class Retriever:
         *,
         top_k: int | None = None,
         candidate_k: int | None = None,
+        document_order: bool = False,
     ) -> list[RetrievedChunk]:
         """Truy xuất + hợp nhất RRF.
 
@@ -734,6 +735,8 @@ class Retriever:
             query: Câu hỏi.
             top_k: Số chunk trả về (None ⇒ lấy từ cấu hình).
             candidate_k: Số candidate mỗi nhánh (None ⇒ lấy từ cấu hình).
+            document_order: Sắp chunk cùng tài liệu + section theo thứ tự
+                thời gian (`para_idx`) — dùng cho câu hỏi **tự sự** (Phase 21).
 
         Returns:
             Danh sách chunk đã sắp xếp theo điểm RRF giảm dần.
@@ -788,6 +791,10 @@ class Retriever:
         parent_cfg = retrieval.get("parent_expansion") or {}
         if parent_cfg.get("enabled", False):
             results = self._expand_parents(results, parent_cfg)
+        # Phase 21 — sắp lại theo **thứ tự thời gian** trong cùng
+        # (doc_id, section) ⇒ LLM dựng được trình tự diễn biến.
+        if document_order:
+            results = sort_by_document_order(results)
         return results
 
     # ------------------------------------------------------------------
@@ -1039,10 +1046,21 @@ class Retriever:
 
         out: list[RetrievedChunk] = []
         parents: list[RetrievedChunk] = []
-        seen: set[str] = set()
+        # Phase 21 — `seen` phải chứa **toàn bộ** chunk hit gốc ngay từ đầu.
+        #
+        # Vì sao?
+        # --------
+        # Bản cũ khởi tạo `seen = set()` rồi mới `seen.add(...)` **trong vòng
+        # lặp** ⇒ một chunk hit gốc nằm **sau** trong danh sách `results` có
+        # thể đã bị thêm vào `parents` (vì là anh em của chunk hit gốc đứng
+        # trước nó) ⇒ chunk đó xuất hiện **2 lần** trong context.
+        #
+        # Đo được (Phase 21, 60 câu narrative): **23/60 câu** có chunk trùng
+        # lặp (24 lần) ⇒ lãng phí ngân sách context và làm LLM đọc lại cùng
+        # một đoạn.
+        seen: set[str] = {item.chunk.chunk_id for item in results}
         for item in results:
             out.append(item)
-            seen.add(item.chunk.chunk_id)
             key = (item.chunk.doc_id, item.chunk.section_path or item.chunk.section or "")
             siblings = self._parent_index.get(key) or []
             if len(siblings) <= 1:
@@ -1078,24 +1096,88 @@ class Retriever:
         return out + parents
 
 
+def sort_by_document_order(
+    results: list[RetrievedChunk],
+) -> list[RetrievedChunk]:
+    """Sắp lại chunk **cùng tài liệu + section** theo thứ tự thời gian.
+
+    Vì sao cần (Phase 21)?
+    ---------------------
+    Context dựng theo **thứ tự điểm truy xuất** (RRF) ⇒ các đoạn của cùng
+    một mục "Diễn biến" bị xếp lung tung theo điểm khớp từ khoá. LLM đọc
+    vậy **không dựng được trình tự** ⇒ dễ trả lời "Không có trong dữ liệu"
+    dù context có đủ dữ kiện.
+
+    Đo được (Phase 21, 60 câu narrative): **60/60 câu** có ít nhất một cặp
+    chunk nghịch thứ tự, tổng **236 cặp**. Ví dụ `q0073` (Chiến tranh Việt –
+    Chiêm 1446) đọc theo thứ tự context là:
+
+    ```
+    Tháng 12/1445 → Tháng 4/1445 → Tháng 4/1445 → Tháng giêng/1446 → Tháng 5/1444
+    ```
+
+    trong khi đúng ra phải là "Tháng 5/1444 → Tháng 4/1445 → Tháng 12/1445 →
+    Tháng giêng/1446".
+
+    ⇒ Hàm này **giữ nguyên thứ tự giữa các tài liệu** (bài nào đứng trước
+    vẫn đứng trước) và chỉ sắp lại **bên trong** mỗi cặp
+    `(doc_id, section_path)`.
+
+    Args:
+        results: Chunk đã truy xuất.
+
+    Returns:
+        Danh sách đã sắp lại (không mutate danh sách gốc).
+    """
+    # Gom theo (doc_id, section_path) — giữ thứ tự xuất hiện của nhóm.
+    groups: dict[tuple[str, str], list[RetrievedChunk]] = {}
+    order: list[tuple[str, str]] = []
+    for item in results:
+        key = (
+            item.chunk.doc_id,
+            item.chunk.section_path or item.chunk.section or "",
+        )
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(item)
+
+    out: list[RetrievedChunk] = []
+    for key in order:
+        out.extend(sorted(groups[key], key=lambda item: item.chunk.para_idx))
+    return out
+
+
 def build_context(
     results: list[RetrievedChunk],
     *,
     char_budget: int = 12000,
+    document_order: bool = False,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Dựng chuỗi context + danh sách trích dẫn.
 
     Args:
         results: Chunk đã truy xuất.
         char_budget: Ngân sách ký tự cho context.
+        document_order: Sắp chunk cùng tài liệu + section theo thứ tự thời
+            gian (`para_idx`) trước khi dựng context (Phase 21).
 
     Returns:
         Tuple `(context_text, citations)`.
     """
+    if document_order:
+        results = sort_by_document_order(results)
     blocks: list[str] = []
     citations: list[dict[str, Any]] = []
     used = 0
-    for position, item in enumerate(results, start=1):
+    seen_chunks: set[str] = set()
+    for item in results:
+        # Phase 21 — bỏ chunk đã xuất hiện (phòng vệ tầng cuối).
+        if item.chunk.chunk_id in seen_chunks:
+            continue
+        seen_chunks.add(item.chunk.chunk_id)
+        # Số `[n]` chạy liên tục — đánh số **sau khi** lọc trùng lặp.
+        position = len(citations) + 1
         citations.append(
             {
                 "n": position,

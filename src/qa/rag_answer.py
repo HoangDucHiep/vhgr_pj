@@ -33,7 +33,8 @@ from src.common.config import REPO_ROOT, load_config, resolve_path
 from src.common.llm_client import LLMClient
 from src.common.logger import get_logger
 
-from src.qa.retriever import Retriever, build_context
+from src.qa.intent import is_narrative_question
+from src.qa.retriever import Retriever, build_context, strip_accents
 
 logger = get_logger("src.qa.rag_answer")
 
@@ -71,6 +72,40 @@ Yêu cầu:
   hãy cân nhắc kỹ trước khi kết luận điều đó.
 """
 
+#: Phase 21 — lời nhắc riêng cho câu hỏi **tự sự** khi LLM nói "không có".
+#:
+#: Vì sao cần một prompt riêng?
+#: ---------------------------
+#: Câu hỏi tự sự ("kể lại diễn biến X") đòi hỏi **trình tự thời gian**.
+#: LLM đọc CONTEXT (đã được sắp theo `para_idx`) nhưng vẫn có thể kết luận
+#: "không đủ dữ kiện" vì các mốc thời gian nằm rải rác.
+#:
+#: Đo được (Phase 21, 60 câu narrative): **5/60 câu** cả 3 arm đều trả
+#: "Không có trong dữ liệu" dù context đã chứa đúng bài + section "Diễn biến";
+#: judge ghi rõ *"Đáp án có sẵn nhưng từ chối trả lời."*
+#:
+#: ⇒ Lời nhắc này **ép LLM kể theo trình tự các mốc thời gian** tìm được
+#: trong CONTEXT, thay vì đòi hỏi thông tin mà CONTEXT không có.
+NARRATIVE_RETRY_SUFFIX = """
+
+## CẢNH BÁO (bắt buộc tuân thủ) — câu hỏi **diễn biến**
+Câu trả lời trước nói "{no_data}" — nhưng CONTEXT **có chứa diễn biến** của sự
+kiện này. Đây là lỗi của bạn, không phải thiếu dữ liệu.
+
+CONTEXT đã được sắp **theo đúng thứ tự thời gian** của bài. Hãy **kể lại**
+diễn biến đọc được từ CONTEXT:
+
+1. **Bối cảnh** — sự kiện là gì, xảy ra khi nào, ở đâu, ai tham gia.
+2. **Diễn biến** — các tình tiết theo **đúng thứ tự** xuất hiện trong CONTEXT.
+3. **Kết cục** — kết quả, hậu quả (nếu CONTEXT có).
+
+Yêu cầu bắt buộc:
+- **Mỗi** mệnh đề mang thông tin phải kèm trích dẫn `[n]`.
+- Chỉ dùng thông tin **có trong CONTEXT**; không bổ sung gì từ trí nhớ.
+- Nếu CONTEXT chỉ có **một phần** diễn biến, hãy kể **phần đó** — đừng trả
+  "{no_data}".
+"""
+
 
 def load_prompt() -> str:
     """Đọc prompt sinh câu trả lời.
@@ -92,6 +127,45 @@ def extract_citations(answer: str) -> list[int]:
     """
     found = {int(value) for value in CITATION_RE.findall(answer or "")}
     return sorted(found)
+
+
+def cited_context_available(context: str) -> bool:
+    """Kiểm tra context có **bằng chứng dùng được** hay không.
+
+    Vì sao cần (Phase 21)?
+    --------------------
+    Khi hệ thống trả "Không có trong dữ liệu." mà context **có** bằng
+    chứng thì điểm 0 là **ảo** — không phải lỗi dữ liệu mà là lỗi tầng sinh.
+    Để đo tách được hai loại lỗi này, ta gắn cờ `abstain_with_evidence`.
+
+    Tiêu chí "có bằng chứng": context có **ít nhất 2 khối văn bản** có nội
+    dung (khác `Tham khảo`/`Xem thêm`/`Liên kết ngoài`) ⇒ đủ cơ sở để trả lời.
+
+    Args:
+        context: Context đã dựng.
+
+    Returns:
+        ``True`` nếu context có bằng chứng dùng được.
+    """
+    if not context:
+        return False
+    informative = 0
+    for block in context.split("\n\n"):
+        lines = block.split("\n", 1)
+        if len(lines) < 2:
+            continue
+        header, body = lines[0], lines[1]
+        if not header.startswith("["):
+            continue
+        # So khớp mục nhiễu phải **không dấu** — tiêu đề Wikipedia tiếng Việt
+        # có dấu ("Tham khảo", "Xem thêm") ⇒ so khớp nguyên văn sẽ không
+        # bao giờ trúng.
+        label = strip_accents(header.split("]", 1)[-1]).casefold()
+        if any(token in label for token in ("tham khao", "xem them", "lien ket")):
+            continue
+        if len(body.strip()) >= 40:
+            informative += 1
+    return informative >= 2
 
 
 def is_no_data(answer: str) -> bool:
@@ -248,7 +322,14 @@ class RagAnswerer:
             if rewritten != question:
                 logger.info("Query rewriting (RAG): %r → %r", question, rewritten)
 
-        results = self.retriever.retrieve(rewritten, top_k=top_k)
+        results = self.retriever.retrieve(
+            rewritten,
+            top_k=top_k,
+            # Phase 21 — câu hỏi **tự sự** cần chunk theo thứ tự thời gian.
+            # Dùng **rule thuần** (không gọi LLM) ⇒ cùng quyết định với arm B
+            # và B− ⇒ so sánh A vs B vẫn công bằng.
+            document_order=is_narrative_question(rewritten),
+        )
         if not results:
             return {
                 "status": "not_in_data",
@@ -328,11 +409,17 @@ class RagAnswerer:
         # trong top-8 context** ⇒ lỗi nằm ở **tầng sinh**, không phải tầng
         # truy xuất ⇒ phải ép LLM trả lời thay vì trả thẳng "không có".
         max_nodata_retry = (
-            int(generation.get("max_no_data_retry", 1))
+            int(generation.get("max_no_data_retry", 2))
             if generation.get("no_data_retry", True)
             else 0
         )
         no_data_retried = False
+        # Phase 21 — câu hỏi **tự sự** dùng lời nhắc riêng (ép kể theo
+        # trình tự thời gian trong CONTEXT).
+        narrative_mode = is_narrative_question(rewritten)
+        retry_suffix = (
+            NARRATIVE_RETRY_SUFFIX if narrative_mode else NO_DATA_RETRY_SUFFIX
+        )
         for attempt in range(max_nodata_retry):
             current = (raw or "").strip()
             # ⚠️ Phase 19 — sửa lỗi: LLM trả về **rỗng** (lỗi hạ tầng) cũng
@@ -357,7 +444,7 @@ class RagAnswerer:
                 len(results), attempt + 1, max_nodata_retry,
             )
             raw = self.client.complete(
-                prompt + NO_DATA_RETRY_SUFFIX.format(no_data=NO_DATA_ANSWER),
+                prompt + retry_suffix.format(no_data=NO_DATA_ANSWER),
                 temperature=float(generation.get("temperature", 0.0)),
                 max_tokens=int(generation.get("max_tokens", 900)),
             )
@@ -371,6 +458,12 @@ class RagAnswerer:
             logger.warning("LLM trả về câu trả lời rỗng — quy về not_in_data.")
             answer = NO_DATA_ANSWER
         status = "not_in_data" if is_no_data(answer) else "found"
+        # Phase 21 — cờ `abstain_with_evidence`: hệ thống **từ chối trả lời**
+        # dù context **có** bằng chứng ⇒ điểm 0 là **ảo**, không phải lỗi
+        # dữ liệu. Cờ này cho phép đo tách hai loại lỗi.
+        abstain_with_evidence = bool(
+            status == "not_in_data" and results and cited_context_available(context)
+        )
         if status == "found" and not cited:
             # Retry hết vẫn không trích dẫn ⇒ đánh dấu để Phase 16 đo.
             logger.warning("Câu trả lời không có trích dẫn [n] sau retry.")
@@ -399,6 +492,9 @@ class RagAnswerer:
             "faithfulness_ok": bool(cited) or status == "not_in_data",
             "retries": retries,
             "no_data_retried": no_data_retried,
+            # Phase 21 — từ chối trả lời **dù context có bằng chứng** ⇒
+            # điểm 0 là ảo (lỗi tầng sinh), không phải lỗi dữ liệu.
+            "abstain_with_evidence": abstain_with_evidence,
             "rewritten_question": rewritten,
             "elapsed_ms": int((time.time() - started) * 1000),
         }

@@ -1,0 +1,75 @@
+{
+  "_meta": {
+    "phase": 21,
+    "ngay": "2026-12-04",
+    "mo_ta": "So lieu chat luong context (offline) + chat luong tra loi (LLM-judge) nhom narrative, truoc/sau Phase 21",
+    "nguon": {
+      "checkpoint_baseline": "data/eval/eval_phase19_checkpoint.jsonl",
+      "checkpoint_sau_vong1": "data/eval/eval_phase21_checkpoint.jsonl",
+      "checkpoint_sau_vong2_chinh_thuc": "data/eval/eval_phase21b_checkpoint.jsonl",
+      "checkpoint_hoi_quy": "data/eval/eval_phase21_rel_checkpoint.jsonl",
+      "script_do_context": "scripts/measure_narrative_context_quality.py",
+      "script_tong_hop": "scripts/summarize_eval.py"
+    },
+    "luu_y": "Judge pool Gemini-first (gemini-3.5-flash-lite -> 3.1-flash-lite -> 3.1-flash-lite-preview -> 3-flash-preview; groq: openai/gpt-oss-120b, qwen/qwen3.8-27b). judge-context-chars 9000."
+  },
+  "context_quality_offline": {
+    "buoc2_chi_so": {
+      "so_cau_narrative": 60,
+      "cau_co_chunk_trung_lap": {"truoc": 23, "sau": 0, "ty_le_truoc": 0.3833, "ty_le_sau": 0.0},
+      "cau_co_lech_thu_tu_thoi_gian": {"truoc": 60, "sau": 0},
+      "tong_cap_nghich_thu_tu": {"truoc": 236, "sau": 0},
+      "kg_chiam_ngan_sach": {"truoc": 0.4715, "sau_vong1": 0.3033, "sau_vong2": 0.1466, "ngan_sach_muc_tieu": 0.20},
+      "not_in_data": {"truoc_B": 6, "sau_B": 0}
+    },
+    "gate": {
+      "max_duplicate_chunk_ratio": 0.0,
+      "max_order_violation_questions": 0.0,
+      "max_kg_share_mean": 0.20,
+      "pass": true
+    }
+  },
+  "chat_luong_tra_loi_narrative_60_cau": {
+    "truoc_phase19": {
+      "A": {"correctness": 1.6, "faithfulness": 1.918, "not_in_data": 9},
+      "B": {"correctness": 1.65, "faithfulness": 1.846, "not_in_data": 6},
+      "B-": {"correctness": 1.7, "faithfulness": 1.885, "not_in_data": 6}
+    },
+    "sau_phase21_vong2": {
+      "A": {"correctness": 1.833, "faithfulness": 1.983, "citation_precision": 1.0, "not_in_data": 0, "abstain_with_evidence": 0},
+      "B": {"correctness": 1.783, "faithfulness": 1.828, "citation_precision": 0.926, "not_in_data": 0, "abstain_with_evidence": 0, "grounding_code": 0.9989},
+      "B-": {"correctness": 1.717, "faithfulness": 1.982, "citation_precision": 1.0, "not_in_data": 2, "abstain_with_evidence": 0}
+    },
+    "delta_chinh": {
+      "correctness_B": 0.133,
+      "not_in_data_B": -6,
+      "B_hon_B_truoc": true
+    }
+  },
+  "hoi_quy_relational_multihop_98_cau": {
+    "arm_B": {
+      "correctness": {"phase20": 1.837, "phase21": 1.888, "delta": 0.051},
+      "faithfulness": {"phase20": 1.957, "phase21": 1.968, "delta": 0.011},
+      "citation_precision": {"phase20": 0.973, "phase21": 0.984, "delta": 0.011},
+      "not_in_data": {"phase20": 5, "phase21": 2}
+    },
+    "arm_A": {"correctness": {"phase20": 0.816, "phase21": 0.837}},
+    "arm_B_minus": {"correctness": {"phase20": 0.806, "phase21": 0.837}}
+  },
+  "rule_intent_narrative": {
+    "narrative_detected": "60/60",
+    "false_positive_nhom_khac": "23/30 nhom no_data (vo hai)",
+    "bug_da_sua": "regex count \\bmay\\b khop ca 'may' (thiet bi) va 'may' (nguoi) -> q0086 bi gan nham count"
+  },
+  "gate_ket_qua": {
+    "G21-1_khoi_phuc_183_file": true,
+    "G21-2_trung_lap_0": true,
+    "G21-3_lech_thu_tu_0": true,
+    "G21-4_kg_14_66_le_20": true,
+    "G21-5_not_in_data_0_le_1": true,
+    "G21-6_B_lon_hon_B_tru": true,
+    "G21-7_khong_tut_relational_multi_hop": true,
+    "G21-8_test_suite_pass": true,
+    "G21-9_faithfulness_B_ge_1_90": false
+  }
+}

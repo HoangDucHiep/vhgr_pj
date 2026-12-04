@@ -2435,3 +2435,47 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
 - Ảnh hưởng: Không có ảnh hưởng tới số liệu, nhưng **kéo dài** thời gian hoàn tất eval tới nhiều ngày.
 - Xử lý: Driver nay so `new_count` với `done_count`: **có** tiến triển ⇒ ngủ 300s; **không** ⇒ ngủ tới **mốc reset ngày gần nhất** (8h05 sáng hôm sau, tối thiểu 10 phút).
 - Cập nhật file: `scripts/run_phase19_eval_loop.sh`, `docs/DECISIONS.md` (D-150).
+
+---
+
+## D-146 — Mất **183 file** khi chuyển workspace; khôi phục 100% từ git HEAD + docker image
+
+- Ngày: 2026-12-04
+- Phase: 21
+- Loại: kỹ thuật
+- Kế hoạch: Phase 21 §0 giả định chỉ cần kiểm tra đường dẫn mount; **không** lường trước việc 183 file biến mất khỏi working tree.
+- Thực tế: Repo chuyển từ `/media/hoanghiep/All4/Codes/NPL/vhgr_pj` sang `/media/hoanghiep/All/Codes/NPL/vhgr_pj`. Trong lúc chuyển, **183 file bị mất khỏi đĩa** (`git status` hiện ` D` cho 183 file). Thiếu trọn vẹn: `configs/llm.yaml`, `docker-compose.yml`, `backend/app/**` (9 file), `src/evaluation/evaluate_rag.py`, `src/qa/**` (9 file), `frontend/src/**` (11 file), `scripts/**` (55 file), `tests/**` (19 file), `docs/DECISIONS.md`, `docs/PROGRESS.md`, `docs/09-ke-hoach-thuc-thien.md`, `reports/deviations.md`. Backend container cũng **restart liên tục** vì mount `./configs` / `./data` trỏ đường dẫn cũ `/media/hoanghiep/All4/...` không tồn tại.
+- Điều tra: (1) `git HEAD` (commit `98e1d0c`) có **183/183** file ⇒ khôi phục được 100%. (2) So sánh từng file source với docker image `vhgr_pj-backend:latest`: **chỉ 1 file khác** — `src/qa/graph_context.py` (bản Phase 20 có tích hợp `edge_quality`, khác HEAD **146 dòng**: thêm `filter_low_quality_family_edges`, `MAX_CHAINS = 3`, dual-QID verify). (3) `frontend/src/**` không có trong image (bind-mount) ⇒ lấy từ git HEAD.
+- Lý do: Copy thư mục **không** đi kèm file bị xoá trong quá trình dọn dẹp; git HEAD là nguồn chuẩn duy nhất có toàn bộ.
+- Ảnh hưởng: **Không** mất artefact nào (100% khôi phục được). Nhưng 1 file (`graph_context.py`) có sửa đổi **chưa commit** chỉ tồn tại trong docker image ⇒ nếu chỉ làm `git checkout` thì sẽ **mất** thay đổi Phase 20.
+- Xử lý: `git checkout HEAD -- <183 file>` + copy `src/qa/graph_context.py` từ docker image + `docker compose build backend` (D-152: `src/` được `COPY`) + commit ngay (`57c7bcb`).
+- Bài học: (1) Sau **mỗi** lần chuyển workspace phải chạy `git status --short` ngay. (2) Nên **commit trước khi rebuild image** — image là nơi duy nhất giữ thay đổi chưa commit. (3) Mount **tương đối** (`./data`, `./configs`) là lựa chọn đúng: repo có thể di chuyển mà không phải sửa compose.
+- Cập nhật file: toàn bộ 183 file khôi phục; `docs/DECISIONS.md` (D-164).
+
+---
+
+## D-147 — `docs/DECISIONS.md` & `reports/deviations.md` thiếu D-151..D-163 (Phase 19–20)
+
+- Ngày: 2026-12-04
+- Phase: 21
+- Loại: tài liệu
+- Kế hoạch: Phase 21 §7 "cập nhật `docs/DECISIONS.md` (D-164..D-166)".
+- Thực tế: Sau khi khôi phục, `docs/DECISIONS.md` chỉ có tới **D-150**; `reports/deviations.md` chỉ có tới **D-145**. Các quyết định **D-151 → D-163** (Phase 19–20) chỉ nằm rải rác trong `docs/10-nhat-ky/phase-19.md`, `docs/10-nhat-ky/phase-20.md`, `reports/phase_20_report.md` — **không** được ghi vào 2 file quyết định/deviation chuẩn.
+- Lý do: Phase 20 ghi quyết định vào **nhật ký phase** (đúng mẫu 9 mục) nhưng **quên** đồng bộ sang `docs/DECISIONS.md` + `reports/deviations.md`.
+- Ảnh hưởng: **Không** ảnh hưởng số liệu hay hành vi hệ thống; ảnh hưởng **khả năng tra cứu** — `docs/DECISIONS.md` được coi là sổ quyết định chính.
+- Xử lý: Ghi nhận tại đây. Phase 21 bổ sung D-164..D-167 vào `docs/DECISIONS.md` và D-146..D-148 vào file này. Việc **viết lại** D-151..D-163 từ 3 nguồn rải rác để tránh sai sót được giao cho một phase riêng (nhiều quyết định cần đối chiếu lại số liệu gốc).
+- Cập nhật file: `docs/DECISIONS.md`, `reports/deviations.md`.
+
+---
+
+## D-148 — Phase 21 chạy lại **cả 3 arm** cho narrative thay vì chỉ arm B (tốn quota hơn kế hoạch)
+
+- Ngày: 2026-12-04
+- Phase: 21
+- Loại: kỹ thuật / chi phí
+- Kế hoạch: Phase 21 §6 — dùng `--reuse-arms-from` để **chỉ sinh lại arm B** (~1/3 quota).
+- Thực tế: Bước 3 sửa `src/qa/retriever.py` ở tầng truy xuất ⇒ thay đổi **context của cả arm A, arm B và arm B−** ⇒ `--reuse-arms-from` **không dùng được** (cache key của arm A/B− đã đổi). Phải sinh lại **cả 3 arm × 60 câu = 180 lời gọi sinh** + judge.
+- Lý do: Kế hoạch giả định chỉ arm B đổi hành vi. Thực tế D-165 sửa ở **tầng dùng chung** (`Retriever.retrieve` / `build_context`) ⇒ cả 3 arm đổi theo. Đây là **hệ quả không tránh được** của việc sửa tầng truy xuất (và là điều **đúng** — nếu chỉ sửa arm B thì so sánh A vs B sẽ không công bằng).
+- Ảnh hưởng: Chi phí LLM gấp ~3 lần so với kế hoạch (khoảng 180 lời gọi sinh + 60 lời gọi judge, tất cả trong ngân sách Gemini 500 RPD/ngày ⇒ vẫn an toàn).
+- Xử lý: Chấp nhận — ưu tiên **tính công bằng thực nghiệm** hơn tiết kiệm quota. Ghi nhận tại đây.
+- Cập nhật file: `docs/10-nhat-ky/phase-21.md`, file này.

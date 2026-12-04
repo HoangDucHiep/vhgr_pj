@@ -60,6 +60,27 @@ KG_FIRST_BUDGET_RATIO = 0.40
 #: Ngân sách text **tối thiểu** (tỉ lệ) — bảo đảm luôn có văn bản để đối chiếu.
 MIN_TEXT_RATIO = 0.30
 
+#: Phase 21 — tỉ lệ ngân sách KG cho **câu hỏi tự sự** (`narrative`).
+#:
+#: Vì sao cần hạ mạnh (0,35 → 0,15)?
+#: ------------------------------
+#: Câu hỏi `narrative` ("kể lại diễn biến X") trả lời được **hoàn toàn** từ
+#: văn bản — KG chỉ góp thông tin bối cảnh ("người chỉ huy", "địa điểm").
+#:
+#: Đo được (Phase 21, 60 câu narrative): với `KG_BUDGET_RATIO = 0,35`, KG
+#: chiếm **47,15%** context thực tế của arm B (trung bình 2.872 ký tự KG vs
+#: 3.940 ký tự văn bản) ⇒ ngân sách văn bản bị bóp ⇒ LLM đọc **thiếu diễn
+#: biến** ⇒ dễ trả "Không có trong dữ liệu".
+#:
+#: ⇒ Hạ còn **15%** ⇒ văn bản chiếm ≥ 85% ⇒ đủ dữ kiện kể chuyện.
+KG_BUDGET_RATIO_NARRATIVE = 0.15
+
+#: Phase 21 — ngân sách text **tối thiểu** cho câu hỏi tự sự.
+#:
+#: Tách riêng `MIN_TEXT_RATIO` (0,30) vì câu hỏi `relational` cần KG nhiều
+#: hơn (cha/mẹ/vợ ⇒ tra KG), còn `narrative` cần **văn bản** nhiều hơn.
+MIN_TEXT_RATIO_NARRATIVE = 0.70
+
 
 @dataclass
 class FusedContext:
@@ -241,6 +262,18 @@ def _format_edge(edge: dict[str, Any], index: int) -> str:
 def _kg_char_size(edges: list[dict[str, Any]]) -> int:
     """Ước lượng số ký tự của phần KG.
 
+    Vì sao không dùng hằng số `200`?
+    -------------------------------
+    Công thức cũ (`200 + len(evidence_sentence)`) **bỏ qua** phần
+    `Nguồn: <url>` (URL Wikipedia trung bình ~60–90 ký tự) và độ dài tên
+    node ⇒ **ước lượng thấp hơn thực tế** ⇒ phần KG thực sự vượt ngân sách.
+
+    Đo được (Phase 21): ngân sách KG 15% ⇒ phần KG thực tế chiếm **30,33%**
+    ngữ cảnh (trung bình 1.536 ký tự KG / 5.389 ký tự tổng) ⇒ ngân sách văn
+    bản vẫn bị bóp ⇒ ảnh hưởng đúng mục tiêu của D-166.
+
+    ⇒ Ước lượng theo **đúng** định dạng thật (`_format_edge`).
+
     Args:
         edges: Danh sách cạnh.
 
@@ -248,8 +281,8 @@ def _kg_char_size(edges: list[dict[str, Any]]) -> int:
         Số ký tự (xấp xỉ).
     """
     total = 0
-    for edge in edges:
-        total += 200 + len(str(edge.get("evidence_sentence") or ""))
+    for index, edge in enumerate(edges, start=1):
+        total += len(_format_edge(edge, index))
     return total
 
 
@@ -279,6 +312,10 @@ def fuse(
 
     edges = list(graph.edges)
 
+    # Phase 21 — câu hỏi tự sự: KG chỉ giữ vai trò **bối cảnh**, văn bản là
+    # phần chính ⇒ dùng ngân sách riêng.
+    is_narrative = intent.intent == "narrative"
+
     if not edges:
         # **Không có KG** (arm B−, hoặc câu hỏi không khớp entity) ⇒ văn bản
         # dùng **toàn bộ** ngân sách. Cần thiết để ablation B− là **công
@@ -286,6 +323,10 @@ def fuse(
         # khác biệt giữa A và B− không còn là "KG" mà là "ngân sách context".
         kg_budget = 0
         text_budget = char_budget
+    elif is_narrative:
+        # Phase 21 — `narrative`: KG ≤ 15%, văn bản ≥ 70%.
+        kg_budget = max(int(char_budget * KG_BUDGET_RATIO_NARRATIVE), 0)
+        text_budget = max(char_budget - kg_budget, 0)
     elif strategy == "kg_first":
         # D-118: giới hạn **cả hai** phần bằng tỉ lệ cố định (kg 40% / text 60%)
         # thay vì để KG chiếm hết rồi bóp text về ~0.
@@ -299,22 +340,23 @@ def fuse(
         text_budget = max(char_budget - kg_budget, 0)
 
     # Luôn giữ lại tối thiểu `MIN_TEXT_RATIO` cho văn bản (D-118).
-    min_text = int(char_budget * MIN_TEXT_RATIO)
+    min_text = int(
+        char_budget * (MIN_TEXT_RATIO_NARRATIVE if is_narrative else MIN_TEXT_RATIO)
+    )
     if text_budget < min_text:
         kg_budget = max(char_budget - min_text, 0)
         text_budget = min_text
 
-    # 1) Phần KG — giới hạn theo ngân sách riêng.
-    used_kg = 0
-    kept_edges: list[dict[str, Any]] = []
-    for edge in edges:
-        size = 200 + len(str(edge.get("evidence_sentence") or ""))
-        if kept_edges and used_kg + size > kg_budget:
-            break
-        kept_edges.append(edge)
-        used_kg += size
-
-    # 2) Phần văn bản — giới hạn theo ngân sách riêng.
+    # 1) Phần văn bản — giới hạn theo ngân sách riêng.
+    #
+    # ⚠️ Phải tính **trước** phần KG: phần text thực tế thường **nhỏ hơn**
+    # `char_budget` nhiều (bị giới hạn bởi **số chunk** truy xuất được, không
+    # phải bởi ngân sách ký tự) ⇒ nếu chia ngân sách theo `char_budget` thì
+    # KG vẫn chiếm tỷ lệ lớn so với **context thực tế**.
+    #
+    # Đo được (Phase 21): `char_budget` = 12.000 nhưng text thực dùng chỉ
+    # ~3.853 ký tự ⇒ KG 1.536 ký tự ⇒ **30,33%** ngữ cảnh thực tế (mục tiêu
+    # D-166: ≤ 20%).
     kept_text: list[RetrievedChunk] = []
     used_text = 0
     for item in text_results:
@@ -323,6 +365,25 @@ def fuse(
             break
         kept_text.append(item)
         used_text += size
+
+    # 2) Phần KG — giới hạn theo ngân sách riêng **và** theo tỷ lệ với phần
+    #    text thực dùng.
+    #
+    # Phase 21 — dùng `_kg_char_size()` (ước lượng theo **định dạng thật**)
+    # thay vì hằng số `200` bỏ qua phần "Nguồn: <url>" ⇒ ngân sách KG được
+    # thực thi **đúng** ⇒ D-166 đạt mục tiêu.
+    if is_narrative and kept_text:
+        # Cap theo tỷ lệ KG/thực-tế ⇒ KG ≤ 15% của (KG + text thực dùng).
+        ratio = KG_BUDGET_RATIO_NARRATIVE
+        kg_budget = min(kg_budget, int(used_text * ratio / max(1.0 - ratio, 1e-6)))
+    used_kg = 0
+    kept_edges: list[dict[str, Any]] = []
+    for edge in edges:
+        size = _kg_char_size([edge])
+        if kept_edges and used_kg + size > kg_budget:
+            break
+        kept_edges.append(edge)
+        used_kg += size
 
     # 3) Đánh số `[n]` — thứ tự theo chiến lược.
     number = 1

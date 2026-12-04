@@ -336,11 +336,19 @@ def test_no_data_retry_disabled_by_config() -> None:
 
 
 def test_no_data_retry_keeps_answer_when_still_no_data() -> None:
-    """Retry vẫn trả "không có" ⇒ giữ nguyên, không vòng lặp vô hạn."""
+    """Retry vẫn trả "không có" ⇒ giữ nguyên, không vòng lặp vô hạn.
+
+    Phase 21 — ngân sách retry tăng 1 → **2** (`max_no_data_retry`).
+    Đo được: 5/60 câu narrative cả 3 arm đều trả "Không có trong dữ liệu"
+    dù context **đã chứa** đúng bài + section "Diễn biến" ⇒ 1 lần retry
+    không đủ để thoát tình huống này.
+    """
     chunks = [_make_chunk(0, "A", "nội dung", "Mục")]
-    answerer, client = _rag_answerer(chunks, [NO_DATA_ANSWER, NO_DATA_ANSWER])
+    answerer, client = _rag_answerer(
+        chunks, [NO_DATA_ANSWER, NO_DATA_ANSWER, NO_DATA_ANSWER]
+    )
     result = answerer.answer("Câu hỏi")
-    assert len(client.prompts) == 2
+    assert len(client.prompts) == 3
     assert result["status"] == "not_in_data"
     assert is_no_data(result["answer"])
 

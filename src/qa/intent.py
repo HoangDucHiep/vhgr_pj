@@ -123,8 +123,15 @@ _RULES: list[tuple[str, re.Pattern[str], float]] = [
     (
         "count",
         re.compile(
-            r"(bao\s*nhi[eê]u|\bmay\b|so\s*luong|co\s*bao\s*nhi[eê]u|"
-            r"dem\s*duoc|nhieu\s*nhat|tong\s*so)",
+            # ⚠️ Phase 21 — `\bmay\b` quá rộng: khớp cả "máy" (thiết bị:
+            # "máy đếm bánh nguyên tử") lẫn "mày" (người: "Ký giả đi ăn mày")
+            # ⇒ câu hỏi tự sự bị gán nhầm `count` ⇒ mất thứ tự thời gian.
+            # ⇒ Chỉ nhận "máy" khi **đứng trước** danh từ đếm
+            # ("bao nhiêu máy") — dạng "máy" + đơn vị ("máy xe", "máy đếm")
+            # thuộc nhóm `no_data`, không phải `count`.
+            r"(bao\s*nhi[eê]u|so\s*luong|co\s*bao\s*nhi[eê]u|"
+            r"dem\s*duoc|nhieu\s*nhat|tong\s*so|"
+            r"bao\s*nhi[eê]u\s*may)",
         ),
         0.85,
     ),
@@ -304,6 +311,26 @@ def classify(
     return llm_result
 
 
+def is_narrative_question(question: str) -> bool:
+    """Kiểm tra câu hỏi có phải **câu hỏi tự sự** (cần trình tự thời gian).
+
+    Vì sao dùng **rule** chứ không gọi LLM?
+    ----------------------------------
+    Quyết định "sắp lại chunk theo thứ tự thời gian" phải được áp dụng
+    **giống hệt** cho cả arm A, arm B và arm B− ⇒ nếu arm A gọi LLM để phân
+    loại mà arm B dùng kết quả LLM khác thì so sánh A vs B **không còn
+    công bằng**. Vì vậy hàm này dùng **rule thuần** (regex + từ khoá) ⇒
+    tất định, không tốn quota, giống nhau trên cả 3 arm.
+
+    Args:
+        question: Câu hỏi.
+
+    Returns:
+        ``True`` nếu câu hỏi là câu hỏi tự sự.
+    """
+    return classify_by_rule(question).intent == "narrative"
+
+
 __all__ = [
     "FUSION_STRATEGY",
     "INTENT_PROMPT",
@@ -313,4 +340,5 @@ __all__ = [
     "classify",
     "classify_by_llm",
     "classify_by_rule",
+    "is_narrative_question",
 ]
