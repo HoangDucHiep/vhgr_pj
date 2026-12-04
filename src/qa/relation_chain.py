@@ -53,6 +53,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.common.logger import get_logger
+from src.graph.edge_quality import (
+    FAMILY_RELATIONS,
+    TRUSTED_FAMILY_METHODS,
+    chain_cypher_method_filter,
+    edge_supports_role,
+    is_qid_verified,
+)
 
 logger = get_logger("src.qa.relation_chain")
 
@@ -270,7 +277,7 @@ def resolve_anchor(
     return linked[0][1], linked[0][2]
 
 
-def build_chain_cypher(hop_count: int) -> str:
+def build_chain_cypher(hop_count: int, *, filter_method: bool = True) -> str:
     """Sinh Cypher cho chuỗi `hop_count` bước (match **không hướng**).
 
     Việc match không hướng + lọc vai trò ở Python cho phép dùng **cùng một
@@ -279,6 +286,9 @@ def build_chain_cypher(hop_count: int) -> str:
 
     Args:
         hop_count: Số bước (2 hoặc 3).
+        filter_method: Có thêm điều kiện loại cạnh có `method` không tin cậy
+            (D-159 / Phase 20) hay không. Tắt khi chạy **ablation** để đo
+            được baseline thật.
 
     Returns:
         Câu Cypher.
@@ -293,38 +303,109 @@ def build_chain_cypher(hop_count: int) -> str:
     parts.append("WHERE c <> a")
     for index in range(1, hop_count + 1):
         parts.append(f"AND type(r{index}) IN $t{index}")
+        # D-159 (Phase 20): loại cạnh gia đình sinh từ nguồn **không tin
+        # cậy** (`phobert_re`, `llm` — precision 0,06–0,07) **ngay trong
+        # query** ⇒ rẻ hơn lọc sau và giảm số bản ghi trả về.
+        if filter_method:
+            parts.append(
+                f"AND {chain_cypher_method_filter(f'r{index}')}"
+            )
+
     columns = [
         "startNode(r1).entity_id AS h1s_id",
         "startNode(r1).name AS h1s_name",
+        "startNode(r1).wikidata_qid AS h1s_qid",
         "endNode(r1).entity_id AS h1t_id",
         "endNode(r1).name AS h1t_name",
+        "endNode(r1).wikidata_qid AS h1t_qid",
         "type(r1) AS h1_rel",
         "r1.evidence_sentence AS h1_evidence",
         "r1.source_url AS h1_url",
         "r1.confidence AS h1_conf",
+        "r1.method AS h1_method",
         "startNode(r2).entity_id AS h2s_id",
         "startNode(r2).name AS h2s_name",
+        "startNode(r2).wikidata_qid AS h2s_qid",
         "endNode(r2).entity_id AS h2t_id",
         "endNode(r2).name AS h2t_name",
+        "endNode(r2).wikidata_qid AS h2t_qid",
         "type(r2) AS h2_rel",
         "r2.evidence_sentence AS h2_evidence",
         "r2.source_url AS h2_url",
         "r2.confidence AS h2_conf",
+        "r2.method AS h2_method",
     ]
     if hop_count >= 3:
         columns += [
             "startNode(r3).entity_id AS h3s_id",
             "startNode(r3).name AS h3s_name",
+            "startNode(r3).wikidata_qid AS h3s_qid",
             "endNode(r3).entity_id AS h3t_id",
             "endNode(r3).name AS h3t_name",
+            "endNode(r3).wikidata_qid AS h3t_qid",
             "type(r3) AS h3_rel",
             "r3.evidence_sentence AS h3_evidence",
             "r3.source_url AS h3_url",
             "r3.confidence AS h3_conf",
+            "r3.method AS h3_method",
         ]
     parts.append("RETURN " + ",\n       ".join(columns))
     parts.append("LIMIT $limit")
     return "\n".join(parts)
+
+
+def _step_qid_verified(step: dict[str, Any]) -> bool:
+    """Kiểm tra bước đi có khớp Wikidata snapshot hay không (R5).
+
+    Args:
+        step: Bước đi trong chuỗi (đã có `source_qid`/`target_qid`).
+
+    Returns:
+        ``True`` nếu **đối chiếu được và khớp**, hoặc **không đối chiếu
+        được** (thiếu QID ở một đầu) ⇒ giữ (không có bằng chứng từ chối).
+    """
+    relation = str(step.get("edge_type") or "")
+    if relation not in FAMILY_RELATIONS:
+        return True
+    verified = is_qid_verified(
+        {
+            "relation": relation,
+            "source_qid": step.get("source_qid") or "",
+            "target_qid": step.get("target_qid") or "",
+        }
+    )
+    return verified is not False
+
+
+def _hop_qid(
+    record: dict[str, Any],
+    index: int,
+    subject_id: str,
+    answer_id: str,
+) -> tuple[str, str]:
+    """Lấy QID (nguồn, đích) của bước đi `index` trong chuỗi.
+
+    Cypher match **không hướng** ⇒ `startNode`/`endNode` không cố định là
+    nguồn/đích theo vai trò ⇒ phải **đối chiếu `entity_id`** để biết chiều.
+
+    Args:
+        record: Record Cypher.
+        index: Số thứ tự bước đi (1, 2, 3).
+        subject_id: `entity_id` của chủ thể theo vai trò.
+        answer_id: `entity_id` của đối tượng theo vai trò.
+
+    Returns:
+        Tuple `(qid_nguồn, qid_đích)` (chuỗi rỗng nếu không có).
+    """
+    s_id = str(record.get(f"h{index}s_id") or "")
+    t_id = str(record.get(f"h{index}t_id") or "")
+    s_qid = str(record.get(f"h{index}s_qid") or "")
+    t_qid = str(record.get(f"h{index}t_qid") or "")
+    if subject_id == s_id:
+        return s_qid, t_qid
+    if subject_id == t_id:
+        return t_qid, s_qid
+    return s_qid, t_qid
 
 
 def _resolve_hop(
@@ -418,12 +499,38 @@ def evidence_score(role: str, evidence: str, answer_name: str) -> int:
     return score
 
 
+def method_score(method: str) -> int:
+    """Điểm **nguồn tạo cạnh** (cao = đáng tin hơn) — D-159 (Phase 20).
+
+    Vì sao cần?
+    -----------
+    Đo được: cạnh `phobert_re` có precision 0,06–0,07 cho quan hệ gia đình,
+    còn `infobox` ≈ 0,81 và `distant_supervision` ≈ 0,89.
+
+    ⇒ Dùng làm tiêu chí **xếp hạng** (không dùng để loại ở đây, vì R1 đã
+    loại `phobert_re`/`llm` rồi) ⇒ chuỗi dựa trên nguồn đáng tin đứng trước.
+
+    Args:
+        method: Tên `method` của cạnh.
+
+    Returns:
+        Điểm (cao hơn = đáng tin hơn).
+    """
+    if method in TRUSTED_FAMILY_METHODS:
+        return 2
+    if method:
+        return 0
+    return 1
+
+
 def resolve_chains(
     spec: ChainSpec,
     records: list[dict[str, Any]],
     *,
     anchor_id: str,
     anchor_name: str,
+    apply_r3: bool = True,
+    apply_r5: bool = True,
 ) -> list[dict[str, Any]]:
     """Lọc các đường đi **đúng vai trò** và dựng mệnh đề.
 
@@ -432,6 +539,10 @@ def resolve_chains(
         records: Record Cypher (2–3 hop).
         anchor_id: Id entity gốc.
         anchor_name: Tên entity gốc.
+        apply_r3: Bật/tắt quy tắc D-159 (bỏ bước không thoả vai trò do
+            mơ hồ giới tính / bằng chứng xác định sai vai trò).
+        apply_r5: Bật/tắt xác minh QID với snapshot Wikidata (loại cạnh có
+            QID ở cả hai đầu mà cặp QID không có trong Wikidata).
 
     Returns:
         Danh sách chuỗi đã giải, mỗi phần tử gồm `answer`, `steps`,
@@ -497,6 +608,13 @@ def resolve_chains(
                 "confidence": float(record.get("h1_conf") or 0.0),
                 "evidence": str(record.get("h1_evidence") or ""),
                 "source_url": str(record.get("h1_url") or ""),
+                "method": str(record.get("h1_method") or ""),
+                "source_qid": _hop_qid(
+                    record, 1, subject1_id, answer1_id
+                )[0],
+                "target_qid": _hop_qid(
+                    record, 1, subject1_id, answer1_id
+                )[1],
             },
             {
                 "role": hop_roles[1],
@@ -508,6 +626,13 @@ def resolve_chains(
                 "confidence": float(record.get("h2_conf") or 0.0),
                 "evidence": str(record.get("h2_evidence") or ""),
                 "source_url": str(record.get("h2_url") or ""),
+                "method": str(record.get("h2_method") or ""),
+                "source_qid": _hop_qid(
+                    record, 2, subject2_id, answer2_id
+                )[0],
+                "target_qid": _hop_qid(
+                    record, 2, subject2_id, answer2_id
+                )[1],
             },
         ]
 
@@ -542,6 +667,13 @@ def resolve_chains(
                     "confidence": float(record.get("h3_conf") or 0.0),
                     "evidence": str(record.get("h3_evidence") or ""),
                     "source_url": str(record.get("h3_url") or ""),
+                    "method": str(record.get("h3_method") or ""),
+                    "source_qid": _hop_qid(
+                        record, 3, subject3_id, answer3_id
+                    )[0],
+                    "target_qid": _hop_qid(
+                        record, 3, subject3_id, answer3_id
+                    )[1],
                 }
             )
             final_name = answer3_name
@@ -556,6 +688,36 @@ def resolve_chains(
         if key in seen:
             continue
         seen.add(key)
+
+        # --- D-159 (Phase 20): R3 — bỏ bước **không thoả được** vai trò ----
+        #:
+        #: Cạnh mơ hồ giới tính (`"Con Cai: X"`) không thoả được vai trò cần
+        #: giới tính rõ; bằng chứng xác định (`"Mẹ: X"`) không thoả được vai
+        #: trò `vo_cua`/`chong_cua`… ⇒ bỏ **cả chuỗi** (một bước sai là
+        #: cả chuỗi sai).
+        if apply_r3 and not all(
+            edge_supports_role(
+                {
+                    "relation": step.get("edge_type") or "",
+                    "evidence_sentence": step.get("evidence") or "",
+                    "source_name": step.get("subject_name") or "",
+                    "target_name": step.get("answer_name") or "",
+                },
+                step["role"],
+            )
+            for step in steps
+        ):
+            continue
+
+        # --- D-159 (Phase 20): R5 — xác minh QID với Wikidata -----------
+        #:
+        #: Cạnh có QID ở **cả hai đầu** mà cặp QID **không** có trong
+        #: snapshot Wikidata ⇒ cạnh sai ⇒ bỏ **cả chuỗi** (một cạnh sai
+        #: làm cả chuỗi sai).
+        if apply_r5 and not all(
+            _step_qid_verified(step) for step in steps
+        ):
+            continue
 
         # Dựng mệnh đề tự nhiên (không dùng mũi tên ⇒ không đọc ngược được).
         #
@@ -630,6 +792,11 @@ def resolve_chains(
         confidence = sum(
             float(step.get("confidence") or 0.0) for step in steps
         ) / max(len(steps), 1)
+        #: Điểm **nguồn tạo cạnh** (D-159): `infobox`/`distant_supervision`
+        #: đáng tin hơn `phobert_re`/`llm` ⇒ chuỗi sạch đứng trước.
+        method_points = sum(
+            method_score(step.get("method") or "") for step in steps
+        )
         chains.append(
             {
                 "answer": final_name,
@@ -642,14 +809,17 @@ def resolve_chains(
                 "entity_ids": [eid for eid in entity_ids if eid],
                 "score": score,
                 "evidence_points": evidence_points,
+                "method_points": method_points,
                 "confidence": round(confidence, 4),
             }
         )
 
-    # Sắp xếp: (1) bằng chứng mạnh, (2) khớp vai trò, (3) độ tin cậy KG.
+    # Sắp xếp: (1) bằng chứng mạnh, (2) nguồn tạo cạnh đáng tin
+    # (D-159), (3) khớp vai trò, (4) độ tin cậy KG.
     chains.sort(
         key=lambda item: (
             -int(item.get("evidence_points") or 0),
+            -int(item.get("method_points") or 0),
             -int(item.get("score") or 0),
             -float(item.get("confidence") or 0.0),
         )
@@ -666,6 +836,7 @@ __all__ = [
     "ROLE_SPEC",
     "build_chain_cypher",
     "evidence_score",
+    "method_score",
     "parse_chain",
     "resolve_anchor",
     "resolve_chains",

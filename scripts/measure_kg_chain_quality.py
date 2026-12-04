@@ -100,8 +100,32 @@ def main() -> int:
         help="Các nhóm cần đo (phân tách bởi dấu phẩy).",
     )
     parser.add_argument("--limit", type=int, default=0, help="Giới hạn số câu.")
+    parser.add_argument(
+        "--max-chains",
+        type=int,
+        default=0,
+        help="Trần số chuỗi (0 = mặc định của builder).",
+    )
+    parser.add_argument(
+        "--rules",
+        default="",
+        help=(
+            "Danh sách quy tắc R1..R4 được BẬT (phân tách bởi dấu phẩy). "
+            "Dùng giá trị 'none' để TẮT tất cả (đo baseline thật)."
+        ),
+    )
     parser.add_argument("--out", default="", help="Ghi kết quả ra file JSON.")
     args = parser.parse_args()
+
+    from src.graph.edge_quality import default_policy  # noqa: PLC0415
+
+    policy = default_policy()
+    if args.rules:
+        wanted = {t.strip() for t in args.rules.split(",") if t.strip()}
+        if wanted == {"none"}:
+            policy = {key: False for key in policy}
+        else:
+            policy = {key: key in wanted for key in policy}
 
     rows = _load_jsonl(REPO_ROOT / args.qa_set)
     wanted = {t.strip() for t in args.types.split(",") if t.strip()}
@@ -114,7 +138,8 @@ def main() -> int:
     )
     from src.qa.graph_context import GraphContextBuilder  # noqa: PLC0415
 
-    graph = GraphContextBuilder()
+    builder_kwargs: dict[str, Any] = {"edge_policy": policy}
+    graph = GraphContextBuilder(**builder_kwargs)
     linker = get_linker()
     results: list[dict[str, Any]] = []
     for index, row in enumerate(rows, start=1):
@@ -140,6 +165,9 @@ def main() -> int:
             if expected_key and expected_key in _norm(answer):
                 hit_index = pos
                 break
+        n_correct = sum(
+            1 for answer in answers if expected_key and expected_key in _norm(answer)
+        )
         results.append(
             {
                 "qid": qid,
@@ -147,6 +175,7 @@ def main() -> int:
                 "expected_answer": expected,
                 "n_edges": len(edges),
                 "n_chains": len(answers),
+                "n_correct_chains": n_correct,
                 "kg_answers": answers[:8],
                 "hit_first": hit_index == 0,
                 "hit_any": hit_index >= 0,
@@ -160,6 +189,8 @@ def main() -> int:
         )
 
     n = len(results)
+    total_chains = sum(r["n_chains"] for r in results)
+    total_correct = sum(r["n_correct_chains"] for r in results)
     summary = {
         "n_questions": n,
         "mean_chains": round(
@@ -173,10 +204,17 @@ def main() -> int:
         "n_hit_first": sum(1 for r in results if r["hit_first"]),
         "n_hit_any": sum(1 for r in results if r["hit_any"]),
         "n_miss": sum(1 for r in results if not r["hit_any"]),
+        "n_chains_total": total_chains,
+        "n_chains_correct": total_correct,
+        "chain_precision": round(total_correct / total_chains, 4)
+        if total_chains
+        else None,
     }
     payload = {
         "qa_set": args.qa_set,
         "types": sorted(wanted),
+        "policy": policy,
+        "max_chains": args.max_chains,
         "summary": summary,
         "questions": {r["qid"]: r for r in results},
     }

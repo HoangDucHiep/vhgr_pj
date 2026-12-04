@@ -38,6 +38,10 @@ from typing import Any
 from src.common.logger import get_logger
 
 from src.graph.direction import normalize_edges
+from src.graph.edge_quality import (
+    default_policy,
+    filter_low_quality_family_edges,
+)
 from src.graph.noise_filter import filter_noisy_edges
 
 logger = get_logger("src.qa.graph_context")
@@ -156,6 +160,16 @@ EVENT_RELATION_TEMPLATES: dict[str, str] = {
 #: Trần số cạnh trả về mỗi truy vấn (không vượt quy tắc `LIMIT ≤ 100`).
 MAX_EDGES = 60
 
+#: Trần số **chuỗi quan hệ** giữ lại cho context (D-159 / Phase 20).
+#:
+#: Đo được ở Phase 19: chuỗi 2-hop trung bình **6,1 ứng viên/câu** ⇒ LLM
+#: phải liệt kê *"bao gồm A, B, C"* ⇒ sinh ra mệnh đề sai (7 mệnh đề bị
+#: Wikidata live bác bỏ).
+#:
+#: ⇒ Hạ xuống **3** ⇒ LLM thấy ít ứng viên hơn, tập trung vào ứng viên đúng
+#: (sau khi R1 loại nguồn nhiễu và xếp hạng lại theo `method`).
+MAX_CHAINS = 3
+
 
 @dataclass
 class GraphContext:
@@ -236,9 +250,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH startNode(r) AS s, endNode(r) AS t, r
             RETURN s.entity_id AS source_id,
                    s.name AS source_name,
+                   s.wikidata_qid AS source_qid,
                    type(r) AS relation,
                    t.entity_id AS target_id,
                    t.name AS target_name,
+                   t.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -254,9 +270,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             OPTIONAL MATCH (e)-[r2]->(p1:Place)
             RETURN e.entity_id AS source_id,
                    e.name AS source_name,
+                   e.wikidata_qid AS source_qid,
                    'thuoc_tinh' AS relation,
                    coalesce(y1.name, p1.name, '') AS target_name,
                    coalesce(y1.entity_id, p1.entity_id, '') AS target_id,
+                   coalesce(y1.wikidata_qid, p1.wikidata_qid) AS target_qid,
                    r1.confidence AS confidence,
                    r1.evidence_sentence AS evidence_sentence,
                    r1.source_url AS source_url,
@@ -272,9 +290,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH startNode(r) AS s, endNode(r) AS t, r
             RETURN s.entity_id AS source_id,
                    s.name AS source_name,
+                   s.wikidata_qid AS source_qid,
                    type(r) AS relation,
                    t.entity_id AS target_id,
                    t.name AS target_name,
+                   t.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -305,10 +325,12 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH startNode(r1) AS s1, endNode(r1) AS t1, r1
             RETURN s1.entity_id AS source_id,
                    s1.name AS source_name,
+                   s1.wikidata_qid AS source_qid,
                    labels(s1) AS source_labels,
                    type(r1) AS relation,
                    t1.entity_id AS target_id,
                    t1.name AS target_name,
+                   t1.wikidata_qid AS target_qid,
                    labels(t1) AS target_labels,
                    r1.confidence AS confidence,
                    r1.evidence_sentence AS evidence_sentence,
@@ -350,10 +372,12 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH startNode(r2) AS s2, endNode(r2) AS t2, r2
             RETURN s2.entity_id AS source_id,
                    s2.name AS source_name,
+                   s2.wikidata_qid AS source_qid,
                    labels(s2) AS source_labels,
                    type(r2) AS relation,
                    t2.entity_id AS target_id,
                    t2.name AS target_name,
+                   t2.wikidata_qid AS target_qid,
                    labels(t2) AS target_labels,
                    r2.confidence AS confidence,
                    r2.evidence_sentence AS evidence_sentence,
@@ -394,10 +418,12 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH DISTINCT startNode(r2) AS s2, endNode(r2) AS t2, r2
             RETURN s2.entity_id AS source_id,
                    s2.name AS source_name,
+                   s2.wikidata_qid AS source_qid,
                    labels(s2) AS source_labels,
                    type(r2) AS relation,
                    t2.entity_id AS target_id,
                    t2.name AS target_name,
+                   t2.wikidata_qid AS target_qid,
                    labels(t2) AS target_labels,
                    r2.confidence AS confidence,
                    r2.evidence_sentence AS evidence_sentence,
@@ -414,9 +440,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WHERE type(r) = 'thuoc_trieu_dai'
             RETURN e.entity_id AS source_id,
                    e.name AS source_name,
+                   e.wikidata_qid AS source_qid,
                    'co_vua_trong_trieu_dai' AS relation,
                    p.entity_id AS target_id,
                    p.name AS target_name,
+                   p.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -431,9 +459,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WHERE type(r) IN $family_relations
             RETURN other.entity_id AS source_id,
                    other.name AS source_name,
+                   other.wikidata_qid AS source_qid,
                    type(r) AS relation,
                    e.entity_id AS target_id,
                    e.name AS target_name,
+                   e.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -448,9 +478,11 @@ _INTENT_TEMPLATES: dict[str, dict[str, Any]] = {
             WITH startNode(r) AS s, endNode(r) AS t, r
             RETURN s.entity_id AS source_id,
                    s.name AS source_name,
+                   s.wikidata_qid AS source_qid,
                    type(r) AS relation,
                    t.entity_id AS target_id,
                    t.name AS target_name,
+                   t.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -712,15 +744,29 @@ class GraphContextBuilder:
 
     Attributes:
         max_edges: Trần số cạnh mỗi truy vấn.
+        edge_policy: Policy lọc cạnh gia đình nhiễu (D-159 / Phase 20).
     """
 
-    def __init__(self, *, max_edges: int = MAX_EDGES) -> None:
+    def __init__(
+        self,
+        *,
+        max_edges: int = MAX_EDGES,
+        max_chains: int = MAX_CHAINS,
+        edge_policy: dict[str, bool] | None = None,
+    ) -> None:
         """Khởi tạo.
 
         Args:
             max_edges: Trần số cạnh.
+            max_chains: Trần số chuỗi quan hệ giữ lại (D-159).
+            edge_policy: Bật/tắt từng quy tắc lọc cạnh gia đình (R1–R4).
+                Mặc định `default_policy()` (R1/R2/R3 bật, R4 tắt).
         """
         self.max_edges = max_edges
+        self.max_chains = max_chains
+        self.edge_policy = default_policy()
+        if edge_policy:
+            self.edge_policy.update(edge_policy)
 
     # ------------------------------------------------------------------
     # Intent templates
@@ -770,6 +816,11 @@ class GraphContextBuilder:
         if extra:
             params.update(extra)
         records = _run(template["cypher"], params)
+        # D-159 (Phase 20): lọc cạnh gia đình nhiễu **trước** bộ lọc nhiễu
+        # sẵn có (R1: bỏ `phobert_re`/`llm` — precision 0,06–0,07).
+        records = filter_low_quality_family_edges(
+            records, policy=self.edge_policy
+        )
         edges = filter_noisy_edges(records)
         edges = _dedupe_edges(edges)[: self.max_edges]
         queries = [template["cypher"].strip()]
@@ -784,7 +835,11 @@ class GraphContextBuilder:
             hop2_template = _INTENT_TEMPLATES["event_hop2"]
             hop2_records = _run(hop2_template["cypher"], params)
             if hop2_records:
-                hop2_edges = filter_noisy_edges(hop2_records)
+                hop2_edges = filter_noisy_edges(
+                    filter_low_quality_family_edges(
+                        hop2_records, policy=self.edge_policy
+                    )
+                )
                 edges = _dedupe_edges(edges + hop2_edges)[: self.max_edges]
                 queries.append(hop2_template["cypher"].strip())
 
@@ -803,7 +858,11 @@ class GraphContextBuilder:
             party_template = _INTENT_TEMPLATES["event_parties"]
             party_records = _run(party_template["cypher"], params)
             if party_records:
-                party_edges = filter_noisy_edges(party_records)
+                party_edges = filter_noisy_edges(
+                    filter_low_quality_family_edges(
+                        party_records, policy=self.edge_policy
+                    )
+                )
                 edges = _dedupe_edges(edges + party_edges)[: self.max_edges]
                 queries.append(party_template["cypher"].strip())
 
@@ -834,7 +893,7 @@ class GraphContextBuilder:
         question: str,
         linked: list[tuple[str, str, str]],
         *,
-        max_chains: int = 12,
+        max_chains: int | None = None,
     ) -> GraphContext:
         """Truy vấn **chuỗi quan hệ** (2–3 hop) theo đúng vai trò.
 
@@ -847,7 +906,8 @@ class GraphContextBuilder:
         Args:
             question: Câu hỏi gốc.
             linked: Entity đã link (`(span, entity_id, name)`).
-            max_chains: Số chuỗi tối đa giữ lại.
+            max_chains: Số chuỗi tối đa giữ lại (mặc định `self.max_chains`
+                = `MAX_CHAINS` = 3 theo D-159).
 
         Returns:
             `GraphContext` chứa các cạnh của chuỗi đã giải (rỗng nếu câu hỏi
@@ -877,10 +937,24 @@ class GraphContextBuilder:
         }
         for index, role in enumerate(hop_roles, start=1):
             params[f"t{index}"] = list(ROLE_SPEC.get(role, ((),))[0])
-        records = _run(build_chain_cypher(len(hop_roles)), params)
+        records = _run(
+            build_chain_cypher(
+                len(hop_roles),
+                filter_method=bool(self.edge_policy.get("R1_method", True)),
+            ),
+            params,
+        )
+        limit_chains = (
+            self.max_chains if max_chains is None else max_chains
+        )
         chains = resolve_chains(
-            spec, records, anchor_id=anchor_id, anchor_name=anchor_name
-        )[:max_chains]
+            spec,
+            records,
+            anchor_id=anchor_id,
+            anchor_name=anchor_name,
+            apply_r3=bool(self.edge_policy.get("R3_gender", True)),
+            apply_r5=bool(self.edge_policy.get("R5_verify", True)),
+        )[:limit_chains]
         if not chains:
             return GraphContext(source="chain", elapsed_ms=int(
                 (time.time() - started) * 1000
@@ -1005,11 +1079,11 @@ class GraphContextBuilder:
             WITH startNode(r) AS s, endNode(r) AS t, r
             RETURN s.entity_id AS source_id,
                    s.name AS source_name,
-                   labels(s) AS source_labels,
+                   s.wikidata_qid AS source_qid,
                    type(r) AS relation,
                    t.entity_id AS target_id,
                    t.name AS target_name,
-                   labels(t) AS target_labels,
+                   t.wikidata_qid AS target_qid,
                    r.confidence AS confidence,
                    r.evidence_sentence AS evidence_sentence,
                    r.source_url AS source_url,
@@ -1018,7 +1092,13 @@ class GraphContextBuilder:
             """,
             params,
         )
-        edges = _dedupe_edges(filter_noisy_edges(records))[: self.max_edges]
+        edges = _dedupe_edges(
+            filter_noisy_edges(
+                filter_low_quality_family_edges(
+                    records, policy=self.edge_policy
+                )
+            )
+        )[: self.max_edges]
         # D-123: sửa tên hiển thị node `Title` (danh xưng ⇒ tên riêng).
         edges = _resolve_title_names(edges)
         # D-121: ưu tiên cạnh **chạm anchor** (entity chính của câu hỏi) lên

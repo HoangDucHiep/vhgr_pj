@@ -1,0 +1,313 @@
+{
+  "phase": 20,
+  "ngay": "2026-11-20",
+  "quyet_dinh": [
+    "D-159",
+    "D-160"
+  ],
+  "gate": {
+    "G20-1_precision_canh_gia_dinh": {
+      "ky_vong": ">= 0.90",
+      "thuc_te": 1.0,
+      "dat": true
+    },
+    "G20-2_chain_quality": {
+      "ky_vong": "chain_precision >= baseline + 0.10 va hit_any >= baseline",
+      "baseline_chain_precision": 0.3304,
+      "default_chain_precision": 0.5,
+      "baseline_hit_any": 36,
+      "default_hit_any": 38,
+      "dat": true
+    },
+    "G20-3_refuted_5_cau": {
+      "ky_vong": "0 me de bi bac bo con trong context KG",
+      "baseline": 2,
+      "phase20": 0,
+      "dat": true
+    },
+    "G20-4_khong_sua_neo4j": {
+      "dat": true
+    },
+    "G20-5_test": {
+      "moi": 21,
+      "tong": 937,
+      "skip": 1,
+      "fail": 0,
+      "dat": true
+    }
+  },
+  "thang_so_sanh_precision_canh": {
+    "baseline_none": {
+      "n_giu": 3601,
+      "n_loai": 0,
+      "n_ok": 748,
+      "n_sai": 1533,
+      "precision": 0.3279
+    },
+    "R1_only": {
+      "n_giu": 1821,
+      "n_loai": 1780,
+      "n_ok": 687,
+      "n_sai": 137,
+      "precision": 0.8337
+    },
+    "R2_only": {
+      "n_giu": 3591,
+      "n_loai": 10,
+      "n_ok": 747,
+      "n_sai": 1524,
+      "precision": 0.3289
+    },
+    "R3_only": {
+      "n_giu": 3601,
+      "n_loai": 588,
+      "n_ok": 748,
+      "n_sai": 1533,
+      "precision": 0.3279
+    },
+    "R4_only": {
+      "n_giu": 2862,
+      "n_loai": 739,
+      "n_ok": 748,
+      "n_sai": 1533,
+      "precision": 0.3279
+    },
+    "R5_only": {
+      "n_giu": 2068,
+      "n_loai": 1533,
+      "n_ok": 748,
+      "n_sai": 0,
+      "precision": 1.0
+    },
+    "default_R2R3R5": {
+      "n_giu": 2067,
+      "n_loai": 2068,
+      "n_ok": 747,
+      "n_sai": 0,
+      "precision": 1.0
+    },
+    "all_R1R2R3R4R5": {
+      "n_giu": 1129,
+      "n_loai": 3005,
+      "n_ok": 686,
+      "n_sai": 0,
+      "precision": 1.0
+    }
+  },
+  "thang_so_sanh_ablation_chuoi_2hop": [
+    {
+      "name": "baseline_mc12",
+      "max_chains": 12,
+      "mean_chains": 2.88,
+      "n_hit_first": 25,
+      "n_hit_any": 36,
+      "n_miss": 4,
+      "chain_precision": 0.3304
+    },
+    {
+      "name": "baseline_mc3",
+      "max_chains": 3,
+      "mean_chains": 2.88,
+      "n_hit_first": 25,
+      "n_hit_any": 36,
+      "n_miss": 4,
+      "chain_precision": 0.3304
+    },
+    {
+      "name": "R1_only",
+      "max_chains": 3,
+      "mean_chains": 2.4,
+      "n_hit_first": 18,
+      "n_hit_any": 22,
+      "n_miss": 18,
+      "chain_precision": 0.2292
+    },
+    {
+      "name": "R2_only",
+      "max_chains": 3,
+      "mean_chains": 2.88,
+      "n_hit_first": 25,
+      "n_hit_any": 36,
+      "n_miss": 4,
+      "chain_precision": 0.3304
+    },
+    {
+      "name": "R3_only",
+      "max_chains": 3,
+      "mean_chains": 2.42,
+      "n_hit_first": 26,
+      "n_hit_any": 37,
+      "n_miss": 3,
+      "chain_precision": 0.4021
+    },
+    {
+      "name": "R4_only",
+      "max_chains": 3,
+      "mean_chains": 2.88,
+      "n_hit_first": 25,
+      "n_hit_any": 36,
+      "n_miss": 4,
+      "chain_precision": 0.3304
+    },
+    {
+      "name": "R5_only",
+      "max_chains": 3,
+      "mean_chains": 2.58,
+      "n_hit_first": 26,
+      "n_hit_any": 38,
+      "n_miss": 2,
+      "chain_precision": 0.3689
+    },
+    {
+      "name": "R2R3",
+      "max_chains": 3,
+      "mean_chains": 2.42,
+      "n_hit_first": 26,
+      "n_hit_any": 37,
+      "n_miss": 3,
+      "chain_precision": 0.4021
+    },
+    {
+      "name": "R2R3R5",
+      "max_chains": 3,
+      "mean_chains": 1.9,
+      "n_hit_first": 33,
+      "n_hit_any": 38,
+      "n_miss": 2,
+      "chain_precision": 0.5
+    },
+    {
+      "name": "R1R2R3R4",
+      "max_chains": 3,
+      "mean_chains": 1.73,
+      "n_hit_first": 20,
+      "n_hit_any": 22,
+      "n_miss": 18,
+      "chain_precision": 0.3188
+    },
+    {
+      "name": "all_R1R2R3R4R5",
+      "max_chains": 3,
+      "mean_chains": 1.6,
+      "n_hit_first": 19,
+      "n_hit_any": 21,
+      "n_miss": 19,
+      "chain_precision": 0.3281
+    },
+    {
+      "name": "default_mc12",
+      "max_chains": 12,
+      "mean_chains": 1.9,
+      "n_hit_first": 33,
+      "n_hit_any": 38,
+      "n_miss": 2,
+      "chain_precision": 0.5
+    },
+    {
+      "name": "default_mc3",
+      "max_chains": 3,
+      "mean_chains": 1.9,
+      "n_hit_first": 33,
+      "n_hit_any": 38,
+      "n_miss": 2,
+      "chain_precision": 0.5
+    }
+  ],
+  "kiem_5_cau_bac_bo": {
+    "q0004": {
+      "cau_hoi": "Ai là con của Hồ Thị Hoa?",
+      "dap_an_ky_vong": "Thiệu Trị",
+      "me_de_bac_bo": [
+        "Nguyễn Phúc Miên Tông"
+      ],
+      "baseline_con": [],
+      "phase20_con": [],
+      "ung_vien_baseline": [],
+      "ung_vien_phase20": []
+    },
+    "q0121": {
+      "cau_hoi": "Vợ của cha Khải Định là ai?",
+      "dap_an_ky_vong": "Dương Thị Thục",
+      "me_de_bac_bo": [
+        "Hàm Nghi"
+      ],
+      "baseline_con": [],
+      "phase20_con": [],
+      "ung_vien_baseline": [
+        "Dương Thị Thục",
+        "Đoan Hòa Quý phi",
+        "Nguyễn Hữu Thị Nhàn"
+      ],
+      "ung_vien_phase20": [
+        "Dương Thị Thục",
+        "Đoan Hòa Quý phi",
+        "Nguyễn Hữu Thị Nhàn"
+      ]
+    },
+    "q0123": {
+      "cau_hoi": "Vợ của cha Đinh Phế Đế là ai?",
+      "dap_an_ky_vong": "Nguyễn Thị Sen (hoàng hậu)",
+      "me_de_bac_bo": [
+        "Ngô Nhật Khánh"
+      ],
+      "baseline_con": [
+        "Ngô Nhật Khánh"
+      ],
+      "phase20_con": [],
+      "ung_vien_baseline": [
+        "Đinh Liễn",
+        "Lê Đại Hành",
+        "Đinh Hạng Lang"
+      ],
+      "ung_vien_phase20": [
+        "Nguyễn Thị Sen (hoàng hậu)"
+      ]
+    },
+    "q0127": {
+      "cau_hoi": "Vợ của cha Tùng Thiện vương là ai?",
+      "dap_an_ky_vong": "Hồ Thị Hoa",
+      "me_de_bac_bo": [
+        "Trần Thị Đang",
+        "Võ Thị Viên",
+        "Rama I"
+      ],
+      "baseline_con": [],
+      "phase20_con": [],
+      "ung_vien_baseline": [
+        "Hồ Thị Hoa",
+        "Thiệu Trị",
+        "Tứ giai Huệ tần Trần Thị Huân"
+      ],
+      "ung_vien_phase20": [
+        "Hồ Thị Hoa",
+        "Tứ giai Huệ tần Trần Thị Huân",
+        "Trần Thị Tiêm"
+      ]
+    },
+    "q0138": {
+      "cau_hoi": "Vợ của cha Nguyễn Phúc Tĩnh Hảo là ai?",
+      "dap_an_ky_vong": "Từ Dụ",
+      "me_de_bac_bo": [
+        "Minh Mạng",
+        "Hàm Nghi",
+        "Tự Đức",
+        "Ang Em"
+      ],
+      "baseline_con": [
+        "Minh Mạng",
+        "Tự Đức"
+      ],
+      "phase20_con": [],
+      "ung_vien_baseline": [
+        "Từ Dụ",
+        "Tự Đức",
+        "Minh Mạng"
+      ],
+      "ung_vien_phase20": [
+        "Từ Dụ",
+        "Nguyễn Thị Nhậm",
+        "Nhị giai Thục phi Nguyễn Thị Xuyên"
+      ]
+    }
+  }
+}

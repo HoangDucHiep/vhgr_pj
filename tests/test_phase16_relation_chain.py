@@ -214,13 +214,24 @@ def _record(
     Returns:
         Record dict.
     """
+    # D-159 (Phase 20): bằng chứng phải **khớp nhãn quan hệ** ⇒ evidence
+    # `"Cha: X"` cho cạnh `vo_cua` sẽ bị R3 loại (bằng chứng xác định "Cha"
+    # không dùng được cho vai trò "vợ") ⇒ mỗi cạnh dùng tiền tố riêng.
+    h1_prefix = {
+        "cha_cua": "Cha", "me_cua": "Mẹ", "vo_cua": "Vợ",
+        "chong_cua": "Chồng",
+    }.get(h1_rel, h1_rel)
+    h2_prefix = {
+        "cha_cua": "Cha", "me_cua": "Mẹ", "vo_cua": "Vợ",
+        "chong_cua": "Chồng",
+    }.get(h2_rel, h2_rel)
     return {
         "h1s_id": h1s[0], "h1s_name": h1s[1],
         "h1t_id": h1t[0], "h1t_name": h1t[1],
-        "h1_rel": h1_rel, "h1_evidence": "Cha: X", "h1_url": "u1",
+        "h1_rel": h1_rel, "h1_evidence": f"{h1_prefix}: X", "h1_url": "u1",
         "h2s_id": h2s[0], "h2s_name": h2s[1],
         "h2t_id": h2t[0], "h2t_name": h2t[1],
-        "h2_rel": h2_rel, "h2_evidence": "Cha: Y", "h2_url": "u2",
+        "h2_rel": h2_rel, "h2_evidence": f"{h2_prefix}: Y", "h2_url": "u2",
     }
 
 
