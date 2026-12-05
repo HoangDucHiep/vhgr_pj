@@ -30,12 +30,14 @@
 
 | 21 | **Khôi phục repo + cải thiện chất lượng arm B trên `narrative`** | ✅ Xong (8/9 Gate) | 04/12/2026 | **Khôi phục 183/183 file** mất (git HEAD + docker image cho 1 file Phase 20 chưa commit) · backend healthy · **G21-2/3/4/5 đạt**: chunk trùng lặp **23/60 → 0/60** · lệch thứ tự thời gian **60/60 (236 cặp) → 0/60 (0 cặp)** · KG chiếm ngân sách **47,15% → 14,66%** (≤20%) · `not_in_data` arm B **6/60 → 0/60** · **G21-6 đạt**: correctness narrative B **1,650 < B− 1,700** → **1,783 > 1,717** (đảo chiều) · **G21-7 đạt**: hồi quy relational+multi_hop (98 câu) arm B correctness **1,837 → 1,888**, faithfulness **1,957 → 1,968**, citeP **0,973 → 0,984** · grounding (code) arm B narrative **0,9989** · **G21-9 không đạt**: faithfulness B 1,828 < 1,90 (đánh đổi có ý thức của D-166) · 18 test Phase 21 mới |
 | 22 | **Lọc KG theo ngữ cảnh câu hỏi `narrative`** | ✅ Xong (10/10 Gate) | 05/12/2026 | Chẩn đoán: **90/157 cạnh KG (57,32%)** có ≥1 đầu không có trong văn bản ⇒ **KG không sai, KG lạc đề** · **4 gate offline đạt**: `kg_uncorroborated_ratio` **57,32% → 0,00%** (G22-1) · cạnh file/ảnh **4 → 0** (G22-2) · `off_doc_text_ratio` **18,56% → 7,81%** (G22-3) · KG share **14,66% → 11,99%** (G22-4) · bộ lọc F1–F5 loại **117/157** cạnh (F1 file 4 · F2 quan hệ 55 · F3 không có căn cứ 61) · **F3 kiểm tra CẢ HAI đầu** (giả thuyết "chỉ tên sự kiện" của kế hoạch **sai** — D-150) · lọc chunk ngoài bài neo `max_off_anchor=2` + bỏ bài trùng chủ đề, áp cho **cả 3 arm** (D-169) · sửa 1 lỗi công bằng: arm A không lọc chunk ngoài bài neo do chỉ link entity khi có `session_id` · **vòng eval đầu chỉ 1,893 < 1,90 ⇒ thêm F5** (co-occurrence cấp chunk, D-170 / deviation D-152) loại 3/3 cạnh "chỉ huy" đảo vai ⇒ **1,982** · **G22-5 đạt**: faithfulness arm B **1,828 → 1,982** ⇒ **đóng G21-9** · **G22-6 đạt**: correctness B **1,767 > B− 1,733** · **G22-7 đạt**: `not_in_data` B **1/60** · **G22-8 đạt**: citeP **1,000** · **G22-10 đạt**: hồi quy 98 câu arm B correctness **1,888 → 1,908** · 43 test Phase 22 mới |
+| 23 | **Đo lại `multi_turn` + `no_data` & sửa 4 lỗi công cụ đo** | ✅ Xong (5/5 Gate) | 05/12/2026 | Đo nốt **2 nhóm eval còn lại** với code Phase 22 (baseline P19 được **re-judge** cùng judge pool ⇒ so sánh công bằng) · **G23-1 đạt**: `multi_turn` (58) correctness B **1,914 ≫ B− 1,397** (gap 0,517), delta vs P19 chỉ **−0,052** (judge drift, **không hồi qui thật**) · **G23-2 đạt**: `no_data` (30) **29/30 abstain đúng** (chỉ `q0168` không abstain — đã là gap từ P19) · **G23-3 đạt**: gold hit rate `multi_turn` **24/58** (không đổi) · **Phát hiện lớn**: script mới đo **mọi** nhóm ⇒ nhóm `kg_first` (`multi_turn`/`relational`/`multi_hop`) có KG chiếm **57–59%** context (vượt `KG_FIRST_BUDGET_RATIO` 0,40) + **52–78%** cạnh **không có căn cứ** ⇒ **cùng bệnh** với `narrative` ⇒ **hướng Phase 24** · **D-171 — sửa 4 lỗi công cụ đo**: `split_context()` giả định text-trước-KG (⇒ `kg_share_mean`=1,0 ở nhóm kg_first) · `iter_kg_edges()` thiếu khoá `source`/`target` (⇒ KeyError) · `rejudge_all.py` đọc `question` ở top-level (⇒ judge nhận `question=""` ⇒ **chấm sai 88 câu**) · cooldown 6 giờ (⇒ treo lượt chấm) · 12 test Phase 23 mới |
 
 Ký hiệu: ⬜ chưa · 🟡 đang làm · ✅ xong (đạt Gate) · ⚠️ xong nhưng lệch kế hoạch (xem `reports/deviations.md`)
 
 ## Việc tiếp theo
 
-**Phase hiện tại: Phase 22 — Lọc KG theo ngữ cảnh câu hỏi `narrative`** ✅ — 05/12/2026 (10/10 Gate; đóng G21-9).
+**Phase hiện tại: Phase 23 — Đo lại `multi_turn` + `no_data` & sửa 4 lỗi công cụ đo** ✅ — 05/12/2026 (5/5 Gate).
+Phase 22 ✅ — 05/12/2026 (10/10 Gate; đóng G21-9).
 Phase 21 ✅ — 04/12/2026 (8/9 Gate; G21-9 chưa đạt). Phase 19 🟡 — 19/11/2026 · Phase 20 ✅ — 20/11/2026 (đóng G19-6 về phía KG).
 
 > **Kết luận Phase 22:** vấn đề ở nhóm `narrative` là **KG lạc đề**, không
@@ -45,6 +47,15 @@ Phase 21 ✅ — 04/12/2026 (8/9 Gate; G21-9 chưa đạt). Phase 19 🟡 — 19
 > **18,56% → 7,81%**, và **faithfulness arm B 1,828 → 1,982** ⇒ **đóng
 > G21-9**. Bài học chính: **"có mặt" trong văn bản ≠ "được văn bản bảo
 > đảm"** ⇒ cần kiểm tra 2 đầu cạnh **cùng nằm trong 1 khối** (F5).
+
+> **Kết luận Phase 23:** 2 nhóm eval còn lại **không hồi qui** (`multi_turn`:
+> B **1,914 ≫ B− 1,397**; `no_data`: **29/30** abstain đúng). Nhưng đo lại
+> bằng script **mọi nhóm** phát hiện nhóm `kg_first` (`multi_turn` /
+> `relational` / `multi_hop`) có **cùng bệnh** với `narrative`: KG chiếm
+> **57–59%** context và **52–78%** cạnh **không có căn cứ** ⇒ **hướng
+> Phase 24** (mở rộng bộ lọc F2/F3/F5 sang nhóm `kg_first`). Đồng thời sửa
+> **4 lỗi "sai âm thầm"** trong công cụ đo (D-171) — chỉ lộ ra khi đo nhóm
+> `kg_first` và khi re-judge baseline.
 
 
 > **Kết luận Phase 21:** vấn đề ở nhóm `narrative` **KHÔNG phải thiếu dữ liệu** mà là

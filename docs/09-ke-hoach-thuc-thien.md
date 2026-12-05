@@ -1223,6 +1223,39 @@ python scripts/summarize_eval.py --checkpoint data/eval/eval_phase22_checkpoint.
 
 ---
 
+## Phase 23 — Đo lại `multi_turn` + `no_data` và sửa 4 lỗi công cụ đo
+
+**Mục tiêu:** sau khi đóng G21-9 (Phase 22), 2 nhóm eval còn lại (`multi_turn` 58 câu + `no_data` 30 câu) **chưa** được đánh giá lại với code hiện tại — lần đo gần nhất là **Phase 19** (trước D-165 + D-168/169/170).
+
+**Input contract**
+- `data/eval/qa_rag_250_v3.jsonl` — 58 câu `multi_turn` + 30 câu `no_data`.
+- `data/eval/eval_phase19_checkpoint.jsonl` — baseline (được **re-judge** lại bằng cùng judge pool ⇒ so sánh công bằng).
+
+**Output contract**
+- `scripts/measure_phase23_kg_quality_all_groups.py` — đo chất lượng context cho **mọi** nhóm.
+- `scripts/measure_narrative_context_quality.py` — sửa `split_context()` (thứ tự KG/văn bản) + `iter_kg_edges()` (thiếu khoá).
+- `scripts/rejudge_all.py` — đọc `question` ở level arm + thêm `--max-cooldown-s`.
+- `tests/test_phase23_context_quality_tools.py` — 12 test chốt 4 lỗi.
+
+**Lệnh kiểm thử**
+```bash
+python scripts/measure_phase23_kg_quality_all_groups.py data/eval/eval_phase23_mt_checkpoint.jsonl
+pytest -q tests/test_phase23_context_quality_tools.py
+```
+
+**Gate**
+- [x] G23-1 — `multi_turn` không hồi qui: B **1,914** ≫ B− **1,397** (delta vs P19 chỉ −0,052)
+- [x] G23-2 — `no_data` abstain đúng: **29/30** (chỉ `q0168` — gap từ P19)
+- [x] G23-3 — gold hit rate `multi_turn` **24/58** (không giảm)
+- [x] G23-4 — 4 lỗi công cụ đo đã sửa + có test
+- [x] G23-5 — test suite pass (12 test mới, full suite 0 fail)
+
+⇒ **5/5 Gate đạt**.
+
+**Phát hiện → hướng Phase 24:** nhóm `kg_first` (`multi_turn`/`relational`/`multi_hop`) có KG chiếm **57–59%** context + **52–78%** cạnh **không có căn cứ** ⇒ cần mở rộng bộ lọc F2/F3/F5 sang nhóm này.
+
+---
+
 ## Phụ lục 1 — Hợp đồng dữ liệu (bất biến xuyên suốt)
 
 | Đối tượng | Format | Ghi chú |

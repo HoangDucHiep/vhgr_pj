@@ -112,6 +112,14 @@ def load_chunk_meta(path: Path) -> dict[str, dict[str, Any]]:
 def split_context(context: str) -> tuple[str, str]:
     """Tách context arm B thành (phần văn bản, phần KG).
 
+    ⚠️ **Thứ tự 2 phần KHÔNG cố định**:
+    - `narrative` → `text_first` ⇒ văn bản **trước**, KG sau.
+    - `multi_turn` / `relational` → `kg_first` ⇒ KG **trước**, văn bản sau.
+
+    ⇒ Phải tìm vị trí **cả 2** heading rồi cắt theo thứ tự thực tế, không
+    giả định `text` luôn nằm trước `KG` (nếu không, `kg_part` sẽ **nuốt
+    toàn bộ** context ⇒ `kg_share_mean` = 1,0 ⇒ số liệu sai).
+
     Args:
         context: Context đã format.
 
@@ -121,10 +129,13 @@ def split_context(context: str) -> tuple[str, str]:
     idx_text = context.find(HEADING_TEXT)
     idx_kg = context.find(HEADING_KG)
     if idx_text < 0:
-        return context, ""
+        return (context, "") if idx_kg < 0 else ("", context)
     if idx_kg < 0:
         return context[idx_text:], ""
-    return context[idx_text:idx_kg], context[idx_kg:]
+    if idx_text < idx_kg:
+        return context[idx_text:idx_kg], context[idx_kg:]
+    # KG đứng **trước** văn bản (`kg_first`) ⇒ KG = [idx_kg, idx_text).
+    return context[idx_text:], context[idx_kg:idx_text]
 
 
 def count_duplicate_chunks(citations: list[dict[str, Any]]) -> int:
@@ -211,8 +222,18 @@ def iter_kg_edges(context: str) -> list[dict[str, str]]:
             continue
         parsed = parse_context_edge_line(body)
         if parsed is None:
+            # ⚠️ Phải có **đủ khoá** `source`/`target` (rỗng) — nếu thiếu thì
+            # `measure_kg_corroboration()` sẽ ném `KeyError` khi đo các
+            # nhóm có cạnh không parse được (vd `multi_turn`).
             edges.append(
-                {"relation": "", "event": "", "other": "", "line": body}
+                {
+                    "relation": "",
+                    "event": "",
+                    "other": "",
+                    "source": "",
+                    "target": "",
+                    "line": body,
+                }
             )
             continue
         edges.append({**parsed, "line": body})

@@ -77,6 +77,15 @@ def main() -> int:
     parser.add_argument(
         "--quota-cooldown-s", type=float, default=60.0, help="Cooldown sau 429."
     )
+    parser.add_argument(
+        "--max-cooldown-s",
+        type=float,
+        default=600.0,
+        help=(
+            "Cooldown **tối đa** khi hết quota. Mặc định 600s — trước đây "
+            "hardcode 21.600s (6 giờ) ⇒ 1 lần 429 là treo cả lượt chấm."
+        ),
+    )
     parser.add_argument("--dry-run", action="store_true", help="Chỉ báo cáo.")
     args = parser.parse_args()
 
@@ -101,7 +110,7 @@ def main() -> int:
     judge_pool = PooledLLM(
         clients,
         quota_cooldown_s=args.quota_cooldown_s,
-        max_cooldown_s=21600.0,
+        max_cooldown_s=args.max_cooldown_s,
         rpm_min_cooldown_s=60.0,
     )
     judge_pool.provider_priority = tuple(
@@ -124,12 +133,23 @@ def main() -> int:
         ]
         if not candidates:
             continue
+        # ⚠️ Cấu trúc checkpoint: `question` / `expected_answer` / `type` nằm
+        # ở **level arm** (`row["A"]["question"]`), KHÔNG ở top-level. Đọc
+        # top-level ⇒ judge nhận `question=""` ⇒ chấm sai hoàn toàn.
+        first_arm = row.get(ARMS[0]) or {}
+        question = str(
+            row.get("question") or first_arm.get("question") or ""
+        )
+        expected_answer = str(
+            row.get("expected_answer") or first_arm.get("expected_answer") or ""
+        )
+        question_type = str(row.get("type") or first_arm.get("type") or "")
         try:
             scores = judge.score(
-                question=str(row.get("question") or ""),
-                expected_answer=str(row.get("expected_answer") or ""),
+                question=question,
+                expected_answer=expected_answer,
                 candidates=candidates,
-                question_type=str(row.get("type") or ""),
+                question_type=question_type,
                 context_chars=args.context_chars,
             )
         except Exception as error:  # noqa: BLE001 - 1 câu lỗi không dừng cả lượt

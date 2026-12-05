@@ -1,0 +1,71 @@
+{
+  "_meta": {
+    "phase": 23,
+    "ngay": "2026-12-05",
+    "mo_ta": "Do lai 2 nhom con lai (multi_turn 58 + no_data 30) voi code Phase 22 + sua 4 bug cong cu do chat luong context.",
+    "nguon": {
+      "checkpoint_sau_multi_turn": "data/eval/eval_phase23_mt_checkpoint.jsonl",
+      "checkpoint_sau_no_data": "data/eval/eval_phase23_nd_checkpoint.jsonl",
+      "checkpoint_baseline_rejudged": "data/eval/eval_phase23_p19base_mt_nd.jsonl",
+      "script_do_context": "scripts/measure_phase23_kg_quality_all_groups.py",
+      "script_tong_hop": "scripts/summarize_eval.py",
+      "script_rejudge": "scripts/rejudge_all.py"
+    },
+    "luu_y": "Baseline P19 duoc RE-JUDGE bang cung judge pool hien tai (gemini-3.5-flash-lite -> 3.1-flash-lite -> 3.1-flash-lite-preview -> 3-flash-preview; groq: openai/gpt-oss-120b, qwen/qwen3.8-27b), judge-context-chars 9000 => so sanh cong bang."
+  },
+  "chat_luong_tra_loi_multi_turn_58_cau": {
+    "sau_phase23": {
+      "A": {"correctness": 1.431, "faithfulness": 1.957, "citation_precision": 0.978, "not_in_data": 12},
+      "B": {"correctness": 1.914, "faithfulness": 1.948, "citation_precision": 0.968, "not_in_data": 0},
+      "B-": {"correctness": 1.397, "faithfulness": 2.0, "citation_precision": 1.0, "not_in_data": 14}
+    },
+    "baseline_phase19_rejudged": {
+      "A": {"correctness": 1.448, "faithfulness": 1.977, "not_in_data": 13},
+      "B": {"correctness": 1.966, "faithfulness": 1.948, "not_in_data": 0},
+      "B-": {"correctness": 1.379, "faithfulness": 1.976, "not_in_data": 15}
+    },
+    "delta": {
+      "correctness_B": -0.052,
+      "faithfulness_B": 0.0,
+      "kg_van_hon_B_tru": true,
+      "ket_luan": "KHONG co hoi qui that — chi la judge drift nho; B van > B- gap 0,517"
+    }
+  },
+  "chat_luong_tra_loi_no_data_30_cau": {
+    "sau_phase23": {
+      "A": {"correctness": 1.967, "not_in_data": 29},
+      "B": {"correctness": 2.0, "not_in_data": 29},
+      "B-": {"correctness": 2.0, "not_in_data": 29}
+    },
+    "baseline_phase19_rejudged": {
+      "A": {"correctness": 1.967, "not_in_data": 29},
+      "B": {"correctness": 1.967, "not_in_data": 29},
+      "B-": {"correctness": 1.967, "not_in_data": 29}
+    },
+    "luu_y": "29/30 cau abstain dung (chi 1 cau q0168 tra loi — da gap o ca P19 va P23) => G19-4 van dat"
+  },
+  "chat_luong_context_offline_theo_nhom": {
+    "narrative": {"kg_edges": 40, "kg_uncorroborated_ratio": 0.0, "kg_share_mean": 0.1153, "off_doc_text_ratio": 0.0781},
+    "multi_turn": {"kg_edges": 1246, "kg_uncorroborated_ratio": 0.7777, "kg_share_mean": 0.5761, "off_doc_text_ratio": 0.3329},
+    "relational": {"kg_edges": 1291, "kg_uncorroborated_ratio": 0.6305, "kg_share_mean": 0.5809, "off_doc_text_ratio": 0.4562},
+    "multi_hop": {"kg_edges": 787, "kg_uncorroborated_ratio": 0.5235, "kg_share_mean": 0.5913, "off_doc_text_ratio": 0.4925},
+    "phat_hien": "KG share o nhom kg_first (multi_turn/relational/multi_hop) = 58-59% > KG_FIRST_BUDGET_RATIO 0,40 va > nguong 20% cua D-166; 52-78% canh KG khong co can cuu trong van ban"
+  },
+  "gold_hit_rate_offline": {
+    "multi_turn": "24/58 (0,4138) — khong doi so voi P19",
+    "no_data": "0/30 (0,0) — dung, ngoai corpus"
+  },
+  "bug_da_sua": {
+    "B1": "split_context() gia dinh van ban LUON truoc KG => nhom kg_first bi kg_part nuot toan bo context => kg_share_mean = 1,0",
+    "B2": "iter_kg_edges() tra dict thieu khoa source/target khi khong parse duoc => measure_kg_corroboration() nem KeyError",
+    "B3": "rejudge_all.py doc question/expected_answer/type o top-level trong khi checkpoint luu o level arm => judge nhan question='' => cham sai toan bo",
+    "B4": "rejudge_all.py hardcode max_cooldown_s=21600 (6 gio) => 1 lan 429 la treo ca luot cham"
+  },
+  "gate_ket_qua": {
+    "G23-1_multi_turn_khong_hoi_qui": true,
+    "G23-2_no_data_abstain_dung": true,
+    "G23-3_gold_hit_rate_khong_giam": true,
+    "G23-4_offline_tools_bug_free": true,
+    "G23-5_test_suite_pass": true
+  }
+}

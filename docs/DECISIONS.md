@@ -3160,3 +3160,24 @@ bản.
   không đổi hành vi (xác nhận bằng hồi quy 98 câu: arm B 1,888 → 1,908).
 - Cập nhật file: `src/qa/context_filter.py`, `src/qa/fusion.py`,
   `tests/test_phase22_kg_context_filter.py`.
+
+## D-171 — Sửa 4 lỗi "sai âm thầm" trong công cụ đo chất lượng context
+
+- Ngày: 2026-12-05
+- Phase: 23
+- Lý do: Khi đo lại 2 nhóm eval còn lại (`multi_turn` 58 + `no_data` 30) với
+  code Phase 22, phát hiện **4 lỗi** trong công cụ đo. Mỗi lỗi làm số liệu
+  **sai mà không crash** ⇒ 4 phase trước không ai phát hiện.
+
+| # | Lỗi | Hậu quả đo được | Sửa |
+|---|---|---|---|
+| B1 | `split_context()` giả định **văn bản luôn trước KG** | Nhóm dùng chiến lược `kg_first` (`multi_turn`/`relational`/`multi_hop`) ⇒ `kg_part` **nuốt toàn bộ** context ⇒ `kg_share_mean` = **1,0** (vô lý) | Tách theo thứ tự thực tế (so `idx_text` vs `idx_kg`) |
+| B2 | `iter_kg_edges()` trả dict **thiếu** khoá `source`/`target` khi không parse được | `measure_kg_corroboration()` ném `KeyError` ⇒ **không đo được** nhóm có cạnh rác (101/1.246 cạnh ở `multi_turn`) | Thêm `source=""`, `target=""` |
+| B3 | `rejudge_all.py` đọc `question`/`expected_answer`/`type` ở **top-level** checkpoint | Cấu trúc thật đặt chúng ở **level arm** (`row["A"]["question"]`) ⇒ judge nhận `question=""` ⇒ **chấm sai toàn bộ 88 câu baseline** | Đọc fallback từ level arm |
+| B4 | `rejudge_all.py` hardcode `max_cooldown_s=21600` (6 giờ) | 1 lần 429 ⇒ **treo cả lượt chấm** (quan sát: treo sau 43/88 câu) | Thêm tham số `--max-cooldown-s` (mặc định 600s) |
+
+- Bài học: **công cụ đo cũng cần test** — và phải test trên **nhiều kiểu
+  context** (text-first **và** kg-first), không chỉ kiểu đã dùng.
+- Cập nhật file: `scripts/measure_narrative_context_quality.py`,
+  `scripts/rejudge_all.py`, `scripts/measure_phase23_kg_quality_all_groups.py` (mới),
+  `tests/test_phase23_context_quality_tools.py` (mới, 12 test).
