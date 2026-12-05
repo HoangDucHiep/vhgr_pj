@@ -227,7 +227,9 @@ def test_fusion_text_first_order() -> None:
     """`narrative` ⇒ khối văn bản đứng trước khối KG."""
     fused = fuse(
         intent=IntentResult(intent="narrative"),
-        text_results=[_retrieved(0, "A", "nội dung văn bản")],
+        text_results=[
+            _retrieved(0, "A", "Trần Hưng Đạo chỉ huy trận Bạch Đằng")
+        ],
         graph=_graph(),
     )
     assert fused.strategy == "text_first"
@@ -252,8 +254,8 @@ def test_fusion_shared_citation_space() -> None:
     fused = fuse(
         intent=IntentResult(intent="narrative"),
         text_results=[
-            _retrieved(0, "A", "nội dung 1"),
-            _retrieved(1, "B", "nội dung 2"),
+            _retrieved(0, "A", "Trần Hưng Đạo chỉ huy trận Bạch Đằng"),
+            _retrieved(1, "B", "Trần Hưng Đạo chỉ huy trận Bạch Đằng"),
         ],
         graph=_graph(),
     )

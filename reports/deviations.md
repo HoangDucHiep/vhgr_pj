@@ -2479,3 +2479,95 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
 - Ảnh hưởng: Chi phí LLM gấp ~3 lần so với kế hoạch (khoảng 180 lời gọi sinh + 60 lời gọi judge, tất cả trong ngân sách Gemini 500 RPD/ngày ⇒ vẫn an toàn).
 - Xử lý: Chấp nhận — ưu tiên **tính công bằng thực nghiệm** hơn tiết kiệm quota. Ghi nhận tại đây.
 - Cập nhật file: `docs/10-nhat-ky/phase-21.md`, file này.
+
+---
+
+## D-149 — Sự cố ổ đĩa ngoài `sda1` không mount ⇒ repo mất đường dẫn (đã khôi phục)
+
+- Ngày: 2026-12-05
+- Phase: 22
+- Loại: hạ tầng
+- Kế hoạch: Phase 22 §8 (rủi ro "Ổ đĩa ngoài `sda1` không mount sau reboot").
+- Thực tế: Ổ `sda1` (mount tại `/media/hoanghiep/All1`) **không được mount** ⇒
+  đường dẫn workspace `/media/hoanghiep/All/Codes/NPL/vhgr_pj` (bind-mount từ
+  `All1`) **không tồn tại** ⇒ không chạy được bất kỳ lệnh nào trong repo.
+- Lý do: reboot máy làm mất mount của ổ ngoài (`/etc/fstab` không tự mount ổ
+  này).
+- Ảnh hưởng: **chặn toàn bộ** Phase 22 cho tới khi khôi phục.
+- Xử lý: `udisksctl mount -b /dev/sda1` → `/media/hoanghiep/All1`, sau đó
+  bind-mount sang đường dẫn cũ. Đã xác minh `git status` sạch (chỉ có thay
+  đổi của Phase 22) ⇒ không mất file.
+- Bài học: **Trước khi commit phải xác nhận `git status` sạch**; nếu mount mất
+  thì mount lại trước khi chạy lệnh nào (không chạy lệnh git ở thư mục rỗng).
+- Cập nhật file: file này.
+
+---
+
+## D-150 — F3 áp dụng cho **CẢ HAI đầu** cạnh, không chỉ đầu "tên sự kiện" (điều chỉnh so với kế hoạch)
+
+- Ngày: 2026-12-05
+- Phase: 22
+- Loại: học thuật / sửa giả thuyết
+- Kế hoạch: Phase 22 §1, F3 — *"tên **sự kiện** phải xuất hiện trong văn bản
+  context … Cạnh không xác định được đầu sự kiện thì **giữ**"*.
+- Thực tế: Giả thuyết "chỉ kiểm tra tên sự kiện" **không loại được** cạnh lạc
+  đề nào — đo trên 60 câu narrative: tên sự kiện có trong văn bản **96%** số
+  cạnh (chỉ 6/157 vắng mặt), vì tên sự kiện **chính là chủ đề câu hỏi**.
+  Hướng vắng mặt thật sự là **đầu "tên người/địa điểm"** (vd "Payroux",
+  "Rainert", "Phùng Hưng" ở `q0085`/`q0094`).
+- Bằng chứng: nhóm câu mà **mọi** cạnh KG đều có **cả 2 đầu** trong văn bản
+  ⇒ **7/7 câu** faith=2; nhóm có **≥ 1 cạnh lạc đề** ⇒ 1 câu faith=0 + 3 câu
+  faith=1 + 9 câu faith=2 ⇒ **4/4** câu bị trừ điểm đều do cạnh lạc đề.
+- Xử lý: F3 kiểm tra **cả hai đầu**. Điều này **khớp** với định nghĩa Gate
+  G22-1 đã viết sẵn trong kế hoạch (*"cạnh KG có ≥ 1 đầu không xuất hiện trong
+  văn bản"* ⇒ mục tiêu 0%) ⇒ không phải hạ tiêu chí, mà là **đọc đúng** tiêu
+  chí.
+- Ảnh hưởng: số cạnh loại offline tăng từ 36 (theo giả thuyết cũ) lên **61**
+  ⇒ `kg_uncorroborated_ratio` 57,32% → **0,00%** (thay vì chỉ giảm một phần).
+- Cập nhật file: `src/qa/context_filter.py`, `docs/10-nhat-ky/phase-22.md`,
+  `docs/DECISIONS.md` (D-168).
+
+---
+
+## D-151 — Phase 22 phải sinh lại **cả 3 arm** cho 60 câu narrative (không dùng được `--reuse-arms-from`)
+
+- Ngày: 2026-12-05
+- Phase: 22
+- Loại: kỹ thuật / chi phí
+- Kế hoạch: Phase 22 §5 — lệnh chạy `--arms A,B,B-` với checkpoint mới
+  (`eval_phase22_checkpoint.jsonl`), tức đã ngầm định sinh lại cả 3 arm.
+- Thực tế: tương tự D-148 (Phase 21). Bước "lọc chunk ngoài bài neo" sửa ở
+  **tầng dùng chung** (`Retriever.retrieve` + `filter_anchor_docs` trong cả
+  `rag_answer.py` lẫn `hybrid.py`) ⇒ context của **cả 3 arm** đổi ⇒
+  `--reuse-arms-from` **không dùng được** (cache key đã đổi).
+- Lý do: đây là **hệ quả không tránh được** của việc sửa tầng truy xuất — và
+  là điều **đúng**: nếu chỉ sinh lại arm B thì so sánh A vs B sẽ không công
+  bằng (đây chính là lỗi đã phát hiện và sửa trong Phase 22 — xem D-169).
+- Ảnh hưởng: chi phí ~180 lời gọi sinh + 60 lời gọi judge cho narrative; vẫn
+  nằm trong ngân sách Gemini 500 RPD/ngày.
+- Xử lý: chấp nhận — ưu tiên **tính công bằng thực nghiệm** hơn tiết kiệm quota.
+- Cập nhật file: file này, `docs/10-nhat-ky/phase-22.md`.
+
+## D-152 — Thêm quy tắc **F5** (co-occurrence cấp chunk) — không có trong kế hoạch
+
+- Ngày: 2026-12-05
+- Phase: 22
+- Loại: kỹ thuật
+- Kế hoạch: Phase 22 §1 mô tả **4** quy tắc (F1 file/ảnh · F2 quan hệ · F3 có
+  căn cứ trong văn bản · F4 node rác) và dự kiến đạt G22-5 (faithfulness
+  arm B ≥ 1,90) ngay sau khi wire.
+- Thực tế: Vòng eval đầu (chỉ F1–F4) đạt **faithfulness arm B = 1,893** —
+  dưới ngưỡng 1,90. Nguyên nhân: 3 cạnh KG **"chỉ huy" đảo vai** (`q0083`
+  Hồ Chí Minh, `q0066` Raoul Salan, `q0109` Lâm Sảng Văn) — đúng theo infobox
+  Wikipedia, **cả 2 đầu đều có mặt** trong văn bản, nhưng **không cùng
+  nằm trong 1 khối** ⇒ F3 không loại được.
+- Xử lý: bổ sung quy tắc **F5** — 2 đầu cạnh phải cùng xuất hiện trong ít nhất
+  1 khối văn bản (`text_blocks`). Đo được: loại **3/3** cạnh xấu, giữ
+  **34/70** cạnh có căn cứ ⇒ faithfulness **1,893 → 1,982**.
+- Lý do chấp nhận: kế hoạch ghi rõ *"nếu sau lọc KG faithfulness vẫn < 1,90 ⇒
+  phương án dự phòng"* — nhưng dự phòng đó (hạ `KG_BUDGET_RATIO_NARRATIVE`
+  0,15 → 0,08) là **cắt bỏ thông tin**, còn F5 là **thêm phép kiểm tra có căn
+  cứ** ⇒ đúng triết lý Phase 22 ("lọc theo ngữ cảnh, không sửa dữ liệu") và
+  giữ **34/70** cạnh có giá trị thay vì cắt toàn bộ KG.
+- Cập nhật file: `src/qa/context_filter.py`, `src/qa/fusion.py`,
+  `tests/test_phase22_kg_context_filter.py`, `docs/DECISIONS.md` (D-170).

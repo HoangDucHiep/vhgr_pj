@@ -296,6 +296,7 @@ class RagAnswerer:
         history = ""
         subject_entity_id = ""
         subject_name = ""
+        linked: list[tuple[str, str, str]] = []
         if session_id and self.session_store is not None:
             from src.qa.conversation import rewrite_question
 
@@ -322,6 +323,23 @@ class RagAnswerer:
             if rewritten != question:
                 logger.info("Query rewriting (RAG): %r → %r", question, rewritten)
 
+        # Phase 22 — arm A cần **tên thực thể** để suy ra **bài neo**.
+        #
+        # ⚠️ Công bằng A vs B (quan trọng)!
+        # ---------------------------------
+        # 60/60 câu `narrative` trong bộ eval **không có** `session_id` ⇒
+        # nhánh session ở trên **không** chạy ⇒ `linked` rỗng ⇒ arm A
+        # **không** lọc chunk ngoài bài neo, trong khi arm B/B− **có** ⇒
+        # lệch so sánh A vs B− do **context**, không phải do KG ⇒ confound.
+        #
+        # ⇒ Link lại ở đây nếu chưa có (giống hệt arm B: `link_entities`).
+        if not linked:
+            try:
+                linked = self.linker.link(question)
+            except Exception as error:  # noqa: BLE001 - linking lỗi không chặn RAG
+                logger.warning("Entity linking lỗi (RAG, anchor): %s", error)
+                linked = []
+
         results = self.retriever.retrieve(
             rewritten,
             top_k=top_k,
@@ -330,6 +348,26 @@ class RagAnswerer:
             # và B− ⇒ so sánh A vs B vẫn công bằng.
             document_order=is_narrative_question(rewritten),
         )
+
+        # Phase 22 — lọc chunk **ngoài bài neo**.
+        #
+        # ⚠️ Công bằng A vs B!
+        # ----------------------
+        # Áp dụng **giống hệt** arm B/B− (cùng `anchor_filter` trong
+        # `configs/retrieval.yaml`) ⇒ khác biệt giữa các arm chỉ còn là KG.
+        anchor_cfg = retrieval.get("anchor_filter") or {}
+        if anchor_cfg.get("enabled", False) and is_narrative_question(rewritten):
+            linked_names = [name for _span, _eid, name in (linked or [])]
+            anchor_doc_ids = self.retriever.infer_anchor_docs(linked_names)
+            if anchor_doc_ids:
+                results = self.retriever.filter_anchor_docs(
+                    results,
+                    anchor_doc_ids,
+                    max_off_anchor=int(anchor_cfg.get("max_off_anchor", 2)),
+                    drop_same_topic=bool(
+                        anchor_cfg.get("drop_same_topic", True)
+                    ),
+                )
         if not results:
             return {
                 "status": "not_in_data",

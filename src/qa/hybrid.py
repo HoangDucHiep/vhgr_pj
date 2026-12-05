@@ -292,11 +292,40 @@ class HybridAnswerer:
         # Phase 21 — `document_order`: câu hỏi **tự sự** cần chunk theo thứ
         # tự thời gian. Dùng **rule thuần** (không gọi LLM) ⇒ cùng quyết
         # định với arm A và B− ⇒ so sánh A vs B vẫn công bằng.
+        #
+        # Phase 22 — lọc chunk **ngoài bài neo**.
+        #
+        # ⚠️ Công bằng A vs B!
+        # ----------------------
+        # Áp dụng cho **cả 3 arm** (A, B, B−) — giống `parent_expansion`
+        # (D-122) ⇒ đối chiếu "KG có ích không" vẫn công bằng: khác biệt
+        # giữa các arm chỉ còn là **KG**, không phải chất lượng context văn
+        # bản.
         results = self.retriever.retrieve(
             rewritten,
             top_k=top_k,
             document_order=is_narrative_question(rewritten),
         )
+
+        anchor_cfg = retrieval.get("anchor_filter") or {}
+        if anchor_cfg.get("enabled", False) and is_narrative_question(rewritten):
+            anchor_doc_ids = self.retriever.infer_anchor_docs(
+                [name for _span, _eid, name in linked]
+            )
+            if anchor_doc_ids:
+                results = self.retriever.filter_anchor_docs(
+                    results,
+                    anchor_doc_ids,
+                    max_off_anchor=int(anchor_cfg.get("max_off_anchor", 2)),
+                    drop_same_topic=bool(
+                        anchor_cfg.get("drop_same_topic", True)
+                    ),
+                )
+                logger.info(
+                    "Lọc bài neo (narrative): %d chunk còn lại từ %d bài neo",
+                    len(results),
+                    len(anchor_doc_ids),
+                )
 
         # 5) Context KG.
         graph = GraphContext()

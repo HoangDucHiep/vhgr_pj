@@ -232,23 +232,6 @@ class TestNarrativeKgShare:
         from src.qa.intent import classify_by_rule
         from src.qa.retriever import Chunk, RetrievedChunk
 
-        chunks = [
-            Chunk(
-                chunk_id=f"c{index}",
-                doc_id="d1",
-                page_id=1,
-                title="T",
-                section="Diễn biến",
-                section_path="Diễn biến",
-                text="x" * 300,
-                para_idx=index,
-            )
-            for index in range(8)
-        ]
-        results = [
-            RetrievedChunk(chunk=chunk, index=index, rrf_score=1.0)
-            for index, chunk in enumerate(chunks)
-        ]
         edges = [
             {
                 "relation": "chi_huy_tran",
@@ -258,6 +241,29 @@ class TestNarrativeKgShare:
                 "source_url": "https://vi.wikipedia.org/wiki/" + "x" * 60,
             }
             for _ in range(10)
+        ]
+        # Phase 22 — quy tắc F3: mọi đầu cạnh phải có trong **văn bản** ⇒
+        # text của chunk phải chứa tên cạnh, nếu không cạnh bị loại (đúng
+        # hành vi production).
+        names = " ".join(
+            {edges[0]["source_name"], edges[0]["target_name"]}
+        )
+        chunks = [
+            Chunk(
+                chunk_id=f"c{index}",
+                doc_id="d1",
+                page_id=1,
+                title="T",
+                section="Diễn biến",
+                section_path="Diễn biến",
+                text=names + " " + "x" * 300,
+                para_idx=index,
+            )
+            for index in range(8)
+        ]
+        results = [
+            RetrievedChunk(chunk=chunk, index=index, rrf_score=1.0)
+            for index, chunk in enumerate(chunks)
         ]
         intent = classify_by_rule("Kể lại diễn biến Trận Bạch Đằng.")
         return fuse(

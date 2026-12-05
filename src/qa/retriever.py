@@ -595,6 +595,9 @@ class Retriever:
         #: Index chunk theo `(doc_id, section_path)` — dùng cho parent
         #: expansion (D-122). Lazy build.
         self._parent_index: dict[tuple[str, str], list[int]] | None = None
+        #: Index `tiêu đề chuẩn hoá` → tập `doc_id` — dùng suy ra bài neo
+        #: (Phase 22). Lazy build.
+        self._title_index: dict[str, set[str]] | None = None
 
     # ------------------------------------------------------------------
     # Load
@@ -796,6 +799,200 @@ class Retriever:
         if document_order:
             results = sort_by_document_order(results)
         return results
+
+    #: Token **không đặc trưng** trong tiêu đề bài lịch sử Việt Nam.
+    #:
+    #: Vì sao cần?
+    #: -----------
+    #: Đo được (`q0113`): token `"trận"` xuất hiện trong **hầu hết** tiêu đề
+    #: bài lịch sử ("Trận Bô Cô", "Trận Đại đồn Chí Hòa", "Trận Cửa Việt"…)
+    #: ⇒ nếu coi là token đặc trưng thì **mọi** bài khác bị coi "trùng chủ đề"
+    #: ⇒ loại oan (vd "Nhà Hậu Trần" bị loại vì có "Trận").
+    #:
+    #: ⇒ Loại các token **không mang tính định danh** khỏi so sánh trùng chủ đề.
+    GENERIC_TITLE_TOKENS: frozenset[str] = frozenset({
+        "tran",
+        "chi",
+        "tranh",
+        "khoi",
+        "nghia",
+        "le",
+        "dai",
+        "thanh",
+        "nam",
+        "gioi",
+        "giai",
+        "nhan",
+        "phong",
+        "hanh",
+        "thoi",
+        "cu",
+        "thuoc",
+        "do",
+        "kinh",
+        "viet",
+        "nam",
+    })
+
+    @staticmethod
+    def filter_anchor_docs(
+        results: list[RetrievedChunk],
+        anchor_doc_ids: set[str],
+        *,
+        max_off_anchor: int = 2,
+        drop_same_topic: bool = True,
+    ) -> list[RetrievedChunk]:
+        """Lọc chunk **ngoài bài neo** (Phase 22) — hậu kỳ truy xuất.
+        Vì sao tách khỏi `retrieve()`?
+        --------------------------
+        Cơ chế này **không** thuộc "truy xuất" mà thuộc "chọn ngữ cảnh" ⇒
+        tách ra để **áp dụng cho cả 3 arm** (A, B, B−) ⇒ so sánh A vs B vẫn
+        **công bằng** (khác biệt chỉ còn là KG) — đúng nguyên tắc đã dùng
+        cho `parent_expansion` (D-122).
+
+        Vì sao cần?
+        ----------
+        Đo được (Phase 21): **121/652** chunk văn bản (18,6%) trong context
+        narrative thuộc bài **khác** bài bằng chứng ⇒ ảnh hưởng **21/60** câu.
+        Ví dụ `q0085` — câu hỏi về "Khởi nghĩa Thái Nguyên" nhưng context có
+        **5 chunk** của bài "Trưng Trắc" ⇒ LLM đọc nhầm diễn biến của sự kiện
+        khác ⇒ judge chấm sai.
+
+        Vì sao **không** cắt tuyệt đối (`max_off_anchor = 0`)?
+        --------------------------------------------
+        Đo được: **1/60** câu (`q0059` — "Nam Kỳ khởi nghĩa") có chunk bài
+        khác **hợp lệ** ⇒ cắt tuyệt đối có nguy cơ **mất dữ kiện**.
+
+        ⇒ Giữ tối đa `max_off_anchor` khối ngoài bài neo, **và** bỏ bài ngoài
+        đó nếu nó **trùng chủ đề** với bài neo (cùng token đặc trưng) — vì
+        bài trùng chủ đề là nguồn nhiễu lớn nhất (vd "Chiến tranh Việt – Chiêm
+        (1446)" lọt vào câu hỏi về "Chiến tranh Việt – Chiêm (1069)").
+
+        Đo được (mô phỏng offline trên 60 câu narrative):
+        `max_off_anchor=2` + bỏ bài trùng chủ đề ⇒ `off_doc_text_ratio`
+        **18,56% → 5,01%**, đồng thời **giữ nguyên 531/531** chunk bài bằng
+        chứng (không mất dữ kiện nào).
+
+        Args:
+            results: Chunk đã truy xuất.
+            anchor_doc_ids: Tập bài neo.
+            max_off_anchor: Số khối ngoài bài neo được giữ tối đa.
+            drop_same_topic: Bỏ bài ngoài bài neo **trùng chủ đề** bài neo.
+
+        Returns:
+            Danh sách chunk sau khi lọc (giữ nguyên thứ tự).
+        """
+        anchors = {str(doc) for doc in anchor_doc_ids}
+        if not anchors:
+            return results
+        present_anchors = {
+            item.chunk.doc_id for item in results if item.chunk.doc_id in anchors
+        }
+        if not present_anchors:
+            # ⚠️ **Guard quan trọng** (đo được ở `q0113`).
+            #
+            # Bài neo **được suy ra** từ tên trong câu hỏi nhưng **không có**
+            # trong kết quả truy xuất ⇒ bộ lọc sẽ loại **mọi** chunk (vì
+            # không chunk nào thuộc bài neo) ⇒ mất sạch dữ kiện.
+            #
+            # Vd `q0113` ("Kể lại diễn biến Trận Bô Cô"): bài neo =
+            # `doc_3235800` nhưng truy xuất chỉ trả về `doc_234371`
+            # ("Trận Đại đồn Chí Hòa") + "Nhà Hậu Trần" ⇒ lọc ⇒ context còn
+            # 2 chunk **sai sự kiện** ⇒ LLM trả "Không có trong dữ liệu"
+            # (`not_in_data` 3/60 ⇒ **vượt** G22-7).
+            #
+            # ⇒ Bài neo **không có mặt** ⇒ **không lọc** ⇒ giữ nguyên context
+            # như trước khi áp cơ chế này (an toàn: không mất dữ liệu).
+            return results
+        anchor_tokens: set[str] = set()
+        for item in results:
+            if item.chunk.doc_id in present_anchors:
+                anchor_tokens |= Retriever._significant_tokens(item.chunk.title)
+        out: list[RetrievedChunk] = []
+        off_anchor = 0
+        for item in results:
+            if item.chunk.doc_id in anchors:
+                out.append(item)
+                continue
+            if drop_same_topic:
+                title_tokens = Retriever._significant_tokens(item.chunk.title)
+                if title_tokens & anchor_tokens:
+                    # Bài **trùng chủ đề** với bài neo ⇒ nhiễu ⇒ bỏ.
+                    continue
+            if off_anchor < max_off_anchor:
+                out.append(item)
+                off_anchor += 1
+        return out
+
+    @staticmethod
+    def _significant_tokens(title: str) -> set[str]:
+        """Token **đặc trưng** của tiêu đề (dùng so sánh trùng chủ đề).
+
+        Vì sao cần danh sách token "chung"?
+        ---------------------------
+        Đo được (`q0113`): token `"trận"` xuất hiện trong **hầu hết** tiêu đề
+        bài lịch sử Việt Nam ("Trận Bô Cô", "Trận Đại đồn Chí Hòa", "Trận Cửa
+        Việt"…) ⇒ nếu coi nó là token đặc trưng thì **mọi** bài khác bị coi là
+        "trùng chủ đề" ⇒ loại oan (vd "Nhà Hậu Trần" bị loại vì "Trận").
+
+        ⇒ Loại các token **không đặc trưng** của bài lịch sử Việt Nam.
+
+        Args:
+            title: Tiêu đề bài.
+
+        Returns:
+            Tập token đã bỏ dấu, bỏ stopword, độ dài ≥ 3.
+        """
+        return {
+            token
+            for token in tokenize(title or "")
+            if len(token) >= 3 and token not in Retriever.GENERIC_TITLE_TOKENS
+        }
+
+    def infer_anchor_docs(self, names: Iterable[str]) -> set[str]:
+        """Suy ra **tập bài neo** từ tên thực thể đã liên kết (Phase 22).
+
+        Vì sao cần?
+        ----------
+        Đo được (Phase 22, 60 câu narrative): bài neo = bài mà **tên bài** xuất
+        hiện trong câu hỏi ⇒ khớp bài bằng chứng **59/60** câu.
+
+        ⇒ Dùng `canonical_name` của entity đã link (tức tên bài Wikipedia)
+        ⇒ tra index `title → doc_id` ⇒ tập bài neo.
+
+        Args:
+            names: Tên thực thể (canonical name) cần tra.
+
+        Returns:
+            Tập `doc_id` bài neo (rỗng nếu không tra được).
+        """
+        wanted = {self._normalize_title(name) for name in names if name}
+        wanted.discard("")
+        if not wanted:
+            return set()
+        if self._title_index is None:
+            self._title_index: dict[str, set[str]] = {}
+            for chunk in self.chunks:
+                key = self._normalize_title(chunk.title)
+                if not key:
+                    continue
+                self._title_index.setdefault(key, set()).add(chunk.doc_id)
+        out: set[str] = set()
+        for name in wanted:
+            out |= self._title_index.get(name, set())
+        return out
+
+    @staticmethod
+    def _normalize_title(title: str) -> str:
+        """Chuẩn hoá tiêu đề để so khớp (bỏ dấu, hạ chữ, gộp khoảng trắng).
+
+        Args:
+            title: Tiêu đề gốc.
+
+        Returns:
+            Chuỗi đã chuẩn hoá.
+        """
+        return " ".join(strip_accents(title or "").split())
 
     # ------------------------------------------------------------------
     # Diversity (Phase 19)

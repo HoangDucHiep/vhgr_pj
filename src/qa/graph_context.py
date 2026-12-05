@@ -530,6 +530,28 @@ LIFE_RELATIONS: list[str] = [
 #: quân vây chặt đồn" ⇒ đáp án chuẩn có Quang Trung mà KG **không** có.
 PARTY_RELATIONS: list[str] = ["chi_huy_tran", "tham_gia_tran"]
 
+#: Phase 22 — tập quan hệ **được phép giữ** trong context câu hỏi tự sự.
+#:
+#: Vì sao cần một tập riêng (không dùng `CONTEXT_RELATIONS`)?
+#: ------------------------------------------------------
+#: Đo được (Phase 22, 60 câu narrative, 157 cạnh KG): `CONTEXT_RELATIONS` gồm
+#: **8** quan hệ, trong đó `dien_ra_tai` chiếm **54/157** cạnh (34%) — nhiều
+#: nhất. Nội dung của nó chỉ là *"sự kiện diễn ra tại địa điểm nào"* —
+#: **không** góp thông tin diễn biến mà câu hỏi "kể lại diễn biến X" cần.
+#: Đồng thời `dien_ra_tai` là nguồn nhiễu **hop-2** lớn nhất (D-124: 56%
+#: cạnh nhiễu hop-2) ⇒ các cạnh hop-2 đi kèm nó thường **lạc đề** với câu
+#: hỏi (vd `q0085`: "Payroux là người chỉ huy Khởi nghĩa Thái Nguyên" — đúng
+#: theo infobox, nhưng **không có trong văn bản** ⇒ judge chấm bịa đặt).
+#:
+#: ⇒ Tập hẹp cho `narrative`; **các intent khác giữ nguyên** hành vi.
+NARRATIVE_RELATIONS: frozenset[str] = frozenset({
+    "chi_huy_tran",
+    "tham_gia_tran",
+    "thuoc_trieu_dai",
+    "ke_vi",
+    "giu_chuc_vu",
+})
+
 #: Tiền tố bằng chứng theo quan hệ sự kiện (D-123).
 #:
 #: Vì sao cần?

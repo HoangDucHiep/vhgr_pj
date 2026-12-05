@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -48,6 +49,21 @@ HEADING_KG = "### DỮ LIỆU ĐỒ THỊ (Knowledge Graph)"
 GATE_MAX_DUP_RATIO = 0.0        # không còn chunk trùng lặp
 GATE_MAX_ORDER_VIOLATION = 0.0  # không còn lệch thứ tự trong cùng section
 GATE_MAX_KG_SHARE = 0.20        # KG chiếm ≤ 20% ngân sách context narrative
+
+#: Ngưỡng Gate của Phase 22 (đặt trước, không hạ sau).
+GATE_MAX_KG_UNCORROBORATED = 0.0  # mọi cạnh KG phải có căn cứ trong văn bản
+GATE_MAX_KG_FILE_EDGE = 0          # không còn cạnh KG tên file/ảnh
+GATE_MAX_OFF_DOC_TEXT_RATIO = 0.10  # chunk văn bản ngoài bài neo ≤ 10%
+
+#: Thêm `src` vào `sys.path` để import được `src.qa.context_filter`.
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.graph.edge_quality import strip_accents  # noqa: E402
+from src.qa.context_filter import (  # noqa: E402
+    is_file_name,
+    parse_context_edge_line,
+)
 
 
 def load_rows(path: Path) -> list[dict[str, Any]]:
@@ -173,6 +189,140 @@ def count_order_violations(
     return violations
 
 
+def iter_kg_edges(context: str) -> list[dict[str, str]]:
+    """Trích các cạnh KG từ context đã format (arm B).
+
+    Args:
+        context: Context đã format.
+
+    Returns:
+        Danh sách dict `{"relation", "event", "other", "line"}`.
+    """
+    _, kg_part = split_context(context)
+    if not kg_part:
+        return []
+    edges: list[dict[str, str]] = []
+    for raw in kg_part.split("\n"):
+        line = raw.strip()
+        if not line.startswith("["):
+            continue
+        body = re.sub(r"^\[\d+\]\s*", "", line).strip()
+        if not body:
+            continue
+        parsed = parse_context_edge_line(body)
+        if parsed is None:
+            edges.append(
+                {"relation": "", "event": "", "other": "", "line": body}
+            )
+            continue
+        edges.append({**parsed, "line": body})
+    return edges
+
+
+def measure_kg_corroboration(context: str) -> dict[str, int]:
+    """Đo mức độ cạnh KG được **văn bản context xác nhận** (Phase 22).
+
+    Vì sao chỉ số này quan trọng?
+    --------------------------
+    Đo được (Phase 21): **94/157** cạnh KG trong context narrative có ít
+    nhất một đầu **không xuất hiện** trong phần văn bản ⇒ LLM kể tên không
+    có trong ngữ cảnh ⇒ judge chấm `faithfulness` thấp (G21-9).
+
+    Định nghĩa **2 mức** (cần phân biệt rõ vì Gate dùng mức rộng):
+
+    - `uncorroborated` (**rộng**) — cạnh có **bất kỳ** đầu nào không xuất
+      hiện trong văn bản. Đây là con số đã dùng để chẩn đoán (90/157 =
+      57,3%) và cũng là **định nghĩa Gate G22-1** của Phase 22 ("cạnh KG có
+      ≥ 1 đầu không xuất hiện trong văn bản" ⇒ mục tiêu **0%**).
+    - `event_uncorroborated` (**hẹp**) — cạnh **quan hệ sự kiện** mà **tên
+      sự kiện** không có trong văn bản. Là **mức hẹp hơn** (chỉ tính cạnh
+      quan hệ sự kiện).
+
+    ⚠️ Điểm quan trọng (đo được, xem `src/qa/context_filter.py`):
+    quy tắc F3 áp dụng cho **CẢ HAI đầu**, vì:
+    - tên **sự kiện** luôn có trong văn bản (đó là chủ đề câu hỏi) ⇒ kiểm tra
+      nó **không loại được** cạnh lạc đề nào;
+    - tên **người/địa điểm** chỉ có khi văn bản thực sự kể tới ⇒ đó mới là
+      phép kiểm tra có ý nghĩa (vd `q0085`: "Payroux" không có trong văn bản).
+
+    ⇒ Sau khi lọc, **cả hai mức** đều phải bằng 0.
+
+    Args:
+        context: Context đã format (arm B).
+
+    Returns:
+        Dict đếm: `total`, `uncorroborated`, `event_uncorroborated`,
+        `file_name`, `parsed`.
+    """
+    text_part, _ = split_context(context)
+    haystack = strip_accents(text_part)
+    total = 0
+    uncorroborated = 0
+    event_uncorroborated = 0
+    file_name = 0
+    parsed = 0
+    event_relations = ("chi_huy_tran", "tham_gia_tran", "dien_ra_tai",
+                       "danh_bai", "lap_ra")
+    for edge in iter_kg_edges(context):
+        total += 1
+        source = strip_accents(edge["source"])
+        target = strip_accents(edge["target"])
+        event = strip_accents(edge["event"])
+        if source and target:
+            parsed += 1
+        if is_file_name(edge["source"]) or is_file_name(edge["target"]):
+            file_name += 1
+            continue
+        if not source and not target:
+            continue
+        # Mức **rộng**: bất kỳ đầu nào vắng mặt (định nghĩa Gate G22-1).
+        if (source and source not in haystack) or (
+            target and target not in haystack
+        ):
+            uncorroborated += 1
+        # Mức **hẹp**: quan hệ sự kiện mà tên sự kiện vắng mặt.
+        if edge["relation"] in event_relations and event and event not in haystack:
+            event_uncorroborated += 1
+    return {
+        "total": total,
+        "uncorroborated": uncorroborated,
+        "event_uncorroborated": event_uncorroborated,
+        "file_name": file_name,
+        "parsed": parsed,
+    }
+
+
+def measure_off_doc_text(
+    row: dict[str, Any],
+    payload: dict[str, Any],
+) -> dict[str, int]:
+    """Đo số chunk văn bản thuộc **bài khác** bài bằng chứng (Phase 22).
+
+    Vì sao?
+    --------
+    Đo được (Phase 21): **121/652** chunk văn bản (18,6%) trong context
+    narrative thuộc bài khác bài bằng chứng ⇒ ảnh hưởng **21/60** câu (vd
+    `q0085` — câu hỏi về "Khởi nghĩa Thái Nguyên" nhưng context có 5 chunk
+    của bài "Trưng Trắc") ⇒ LLM đọc nhầm diễn biến.
+
+    Args:
+        row: Record của câu hỏi (chứa `evidence_doc_id` ở cấp arm).
+        payload: Payload arm.
+
+    Returns:
+        Dict đếm: `total_text`, `off_doc_text`.
+    """
+    evidence = {str(value) for value in (row.get("evidence_doc_id") or [])}
+    citations = payload.get("citations") or []
+    text_cites = [
+        c for c in citations if str(c.get("kind") or "text") == "text"
+    ]
+    off_doc = sum(
+        1 for c in text_cites if str(c.get("doc_id") or "") not in evidence
+    )
+    return {"total_text": len(text_cites), "off_doc_text": off_doc}
+
+
 def measure(
     rows: list[dict[str, Any]],
     chunk_meta: dict[str, dict[str, Any]],
@@ -199,6 +349,13 @@ def measure(
         order_violation_questions = 0
         kg_shares: list[float] = []
         not_in_data = 0
+        # Phase 22 — chỉ số mới.
+        kg_total = 0
+        kg_uncorroborated = 0
+        kg_event_uncorroborated = 0
+        kg_file_name = 0
+        off_doc_total = 0
+        off_doc_text = 0
         for row in narrative:
             payload = (row.get(arm) or {}).get("arm") or {}
             citations = payload.get("citations") or []
@@ -216,6 +373,16 @@ def measure(
                 kg_shares.append(len(kg_part) / max(len(context), 1))
             if payload.get("status") == "not_in_data":
                 not_in_data += 1
+            # Phase 22 — đo mức cạnh KG "có căn cứ" + chunk ngoài bài neo.
+            kg_stats = measure_kg_corroboration(context)
+            kg_total += kg_stats["total"]
+            kg_uncorroborated += kg_stats["uncorroborated"]
+            kg_event_uncorroborated += kg_stats["event_uncorroborated"]
+            kg_file_name += kg_stats["file_name"]
+            arm_record = row.get(arm) or {}
+            doc_stats = measure_off_doc_text(arm_record, payload)
+            off_doc_total += doc_stats["total_text"]
+            off_doc_text += doc_stats["off_doc_text"]
         n = max(len(narrative), 1)
         result["arms"][arm] = {
             "n": len(narrative),
@@ -228,17 +395,39 @@ def measure(
                 round(sum(kg_shares) / len(kg_shares), 4) if kg_shares else 0.0
             ),
             "not_in_data": not_in_data,
+            # Phase 22 — 3 chỉ số mới.
+            "kg_edges_total": kg_total,
+            "kg_uncorroborated_total": kg_uncorroborated,
+            "kg_uncorroborated_ratio": (
+                round(kg_uncorroborated / kg_total, 4) if kg_total else 0.0
+            ),
+            "kg_event_uncorroborated_total": kg_event_uncorroborated,
+            "kg_event_uncorroborated_ratio": (
+                round(kg_event_uncorroborated / kg_total, 4) if kg_total else 0.0
+            ),
+            "kg_file_name_total": kg_file_name,
+            "text_blocks_total": off_doc_total,
+            "off_doc_text_total": off_doc_text,
+            "off_doc_text_ratio": (
+                round(off_doc_text / off_doc_total, 4) if off_doc_total else 0.0
+            ),
         }
     result["gate"] = {
         "max_duplicate_chunk_ratio": GATE_MAX_DUP_RATIO,
         "max_order_violation_questions": GATE_MAX_ORDER_VIOLATION,
         "max_kg_share_mean": GATE_MAX_KG_SHARE,
+        "max_kg_uncorroborated_ratio": GATE_MAX_KG_UNCORROBORATED,
+        "max_kg_file_name_total": GATE_MAX_KG_FILE_EDGE,
+        "max_off_doc_text_ratio": GATE_MAX_OFF_DOC_TEXT_RATIO,
     }
     arm_b = result["arms"]["B"]
     result["gate"]["pass"] = bool(
         arm_b["duplicate_chunk_ratio"] <= GATE_MAX_DUP_RATIO
         and arm_b["order_violation_questions"] <= GATE_MAX_ORDER_VIOLATION
         and arm_b["kg_share_mean"] <= GATE_MAX_KG_SHARE
+        and arm_b["kg_uncorroborated_ratio"] <= GATE_MAX_KG_UNCORROBORATED
+        and arm_b["kg_file_name_total"] <= GATE_MAX_KG_FILE_EDGE
+        and arm_b["off_doc_text_ratio"] <= GATE_MAX_OFF_DOC_TEXT_RATIO
     )
     return result
 

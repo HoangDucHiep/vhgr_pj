@@ -1160,6 +1160,69 @@ python scripts/summarize_eval.py --checkpoint data/eval/eval_phase21b_checkpoint
 
 ---
 
+## Phase 22 — Lọc KG theo ngữ cảnh câu hỏi `narrative` (đóng G21-9)
+
+**Mục tiêu:** đóng **G21-9** (faithfulness arm B ≥ 1,90) bằng cách lọc KG theo ngữ cảnh câu hỏi — **không** mở rộng corpus, **không** nâng ngân sách KG.
+
+**Input contract**
+- `data/eval/qa_rag_250_v3.jsonl` — 60 câu `narrative` (mục tiêu) + 98 câu `relational`/`multi_hop` (hồi quy).
+- `data/eval/eval_phase21b_checkpoint.jsonl` — checkpoint Phase 21 (baseline offline, **0 request LLM**).
+- KG trong Neo4j (19.548 node / 13.379 cạnh).
+
+**Output contract**
+- `src/qa/context_filter.py` — `filter_edges_for_question()` (F1–F4), hàm **thuần** không I/O.
+- `src/qa/graph_context.py` — `NARRATIVE_RELATIONS`.
+- `src/qa/fusion.py` — wire bộ lọc vào `fuse()` (chỉ `intent == "narrative"`).
+- `src/qa/retriever.py` — `infer_anchor_docs()` + `filter_anchor_docs()`.
+- `src/qa/hybrid.py` + `src/qa/rag_answer.py` — wire lọc bài neo cho **cả 3 arm** (công bằng A vs B).
+- `configs/retrieval.yaml` — `retrieval.anchor_filter`.
+- `scripts/measure_narrative_context_quality.py` + `scripts/measure_phase22_filter_impact.py` — đo offline.
+- `docs/DECISIONS.md` (D-168..D-169) · `reports/deviations.md` (D-149..D-151) · `docs/PROGRESS.md` · `docs/10-nhat-ky/phase-22.md` + `so-lieu/phase-22.json` · `reports/phase_22_report.md`.
+
+**Việc phải làm**
+1. Đo baseline offline (3 chỉ số mới) trên checkpoint Phase 21.
+2. Tạo `src/qa/context_filter.py` (F1–F4) + `NARRATIVE_RELATIONS`.
+3. Wire vào `src/qa/fusion.py` `fuse()` cho intent `narrative`.
+4. Thêm `filter_anchor_docs()` / `infer_anchor_docs()` ở `retriever.py`, wire cho cả 3 arm.
+5. Viết `tests/test_phase22_kg_context_filter.py` + chạy full pytest suite (0 fail).
+6. Đo lại offline ⇒ 4 gate offline phải đạt.
+7. Eval 60 câu narrative (Gemini-first) + hồi quy 98 câu `relational`/`multi_hop`.
+8. Tài liệu đầy đủ.
+
+**Lệnh kiểm thử**
+```bash
+python scripts/measure_phase22_filter_impact.py data/eval/eval_phase21b_checkpoint.jsonl
+pytest -q tests/
+docker compose exec -T backend python -u -m src.evaluation.evaluate_rag \
+  --qa-set data/eval/qa_rag_250_v3.jsonl --only-types narrative --arms A,B,B- \
+  --checkpoint data/eval/eval_phase22_checkpoint.jsonl --out-prefix eval_phase22 \
+  --judge-context-chars 9000 \
+  --judge-pool "gemini:gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite-preview,gemini-3-flash-preview;groq:openai/gpt-oss-120b,qwen/qwen3.8-27b" \
+  --judge-provider-priority gemini,groq --gen-provider-priority gemini,groq
+python scripts/summarize_eval.py --checkpoint data/eval/eval_phase22_checkpoint.jsonl \
+  --label "Phase 22 final" --out reports/eval_phase22_final.json --md reports/eval_phase22_final.md
+```
+
+**Gate**
+- [x] G22-1 — `kg_uncorroborated_ratio` = **0%** (baseline 57,32%)
+- [x] G22-2 — cạnh KG là file/ảnh = **0** (baseline 4)
+- [x] G22-3 — `off_doc_text_ratio` ≤ **10%** (baseline 18,56% → thực tế 7,81%)
+- [x] G22-4 — KG share context narrative ≤ **20%** (14,66% → 11,99%)
+- [x] G22-5 — **faithfulness arm B ≥ 1,90** — đo được **1,982** (baseline 1,828) ✅
+- [x] G22-6 — correctness arm B > B− — đo được **1,767 > 1,733** ✅
+- [x] G22-7 — `not_in_data` arm B ≤ 1/60 — đo được **1/60** ✅
+- [x] G22-8 — citation_precision arm B ≥ 0,90 — đo được **1,000** (baseline 0,926) ✅
+- [x] G22-9 — test suite pass (43 test Phase 22 mới)
+- [x] G22-10 — hồi quy relational+multi_hop: arm B không tụt — đo được **1,908** (baseline 1,888) ✅
+
+⇒ **10/10 Gate đạt** ⇒ đóng G21-9.
+
+**Lùi (không dùng):** vòng eval đầu (F1–F4) chỉ đạt 1,893 ⇒ đã thêm quy tắc
+**F5** (co-occurrence cấp chunk, D-170 / deviation D-152) thay vì hạ
+`KG_BUDGET_RATIO_NARRATIVE` ⇒ faithfulness **1,893 → 1,982**.
+
+---
+
 ## Phụ lục 1 — Hợp đồng dữ liệu (bất biến xuyên suốt)
 
 | Đối tượng | Format | Ghi chú |

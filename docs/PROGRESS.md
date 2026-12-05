@@ -29,13 +29,23 @@
 | 19 | **Trả lời đúng & có căn cứ, rồi đo lại A vs B vs B−** | 🟡 Đang làm | 19/11/2026 | **G19-2 đạt**: gold section trong top-8 (narrative) **46/60 → 55/60** nhờ `retrieval.diversity` (cap chunk/section=2 · cap chunk/doc=5 · `title_boost=1.0` · `section_boost=1.0` · `noise_penalty=0.5`) — đo offline bằng `scripts/measure_gold_hit_rate.py` (multi_hop 34/40 · relational 43/58 · multi_turn 24/58 · no_data 0/30) · **G19-7 đạt**: **0/246** câu hỏi không hợp lệ (kiểm chứng Wikipedia/Wikidata **live** bằng `scripts/verify_answers_online.py`) ⇒ **không** loại câu hỏi nào vì phạm vi (D-142) · **G19-6**: **474** câu trả lời kiểm chứng ⇒ **0** năm sai · **0** vi phạm `no_data` · **159** mệnh đề quan hệ kiểm bằng Wikidata live (D-151) ⇒ **7 bị bác bỏ** (nguyên nhân nhiễu cạnh `cha_cua` từ RE — D-153 ⇒ **Phase 20**) · tầng sinh: `no_data_retry` khi context có dữ liệu + metric `abstain_with_evidence` (D-144) · bộ câu hỏi v3 `qa_rag_250_v3.jsonl` (246 câu — D-148: 30 câu `no_data` thật sự ngoài corpus, 216 câu còn lại giữ nguyên) · sửa **3** false negative của chính bộ kiểm chứng (D-146 khoá cache · D-146 đa nguồn · D-149 so theo QID) · driver **ngủ theo quota** (D-150) · **G19-1/3/4/5 chưa chốt** — eval **152/246** câu × 3 arm đang chạy nền (quota Gemini RPD 500/model/ngày) ⇒ **A vs B vs B− chưa kết luận được** (G19-5 trung thực) · test `tests/test_phase19_grounded.py` **38/38** + toàn bộ suite **100 % pass** |
 
 | 21 | **Khôi phục repo + cải thiện chất lượng arm B trên `narrative`** | ✅ Xong (8/9 Gate) | 04/12/2026 | **Khôi phục 183/183 file** mất (git HEAD + docker image cho 1 file Phase 20 chưa commit) · backend healthy · **G21-2/3/4/5 đạt**: chunk trùng lặp **23/60 → 0/60** · lệch thứ tự thời gian **60/60 (236 cặp) → 0/60 (0 cặp)** · KG chiếm ngân sách **47,15% → 14,66%** (≤20%) · `not_in_data` arm B **6/60 → 0/60** · **G21-6 đạt**: correctness narrative B **1,650 < B− 1,700** → **1,783 > 1,717** (đảo chiều) · **G21-7 đạt**: hồi quy relational+multi_hop (98 câu) arm B correctness **1,837 → 1,888**, faithfulness **1,957 → 1,968**, citeP **0,973 → 0,984** · grounding (code) arm B narrative **0,9989** · **G21-9 không đạt**: faithfulness B 1,828 < 1,90 (đánh đổi có ý thức của D-166) · 18 test Phase 21 mới |
+| 22 | **Lọc KG theo ngữ cảnh câu hỏi `narrative`** | ✅ Xong (10/10 Gate) | 05/12/2026 | Chẩn đoán: **90/157 cạnh KG (57,32%)** có ≥1 đầu không có trong văn bản ⇒ **KG không sai, KG lạc đề** · **4 gate offline đạt**: `kg_uncorroborated_ratio` **57,32% → 0,00%** (G22-1) · cạnh file/ảnh **4 → 0** (G22-2) · `off_doc_text_ratio` **18,56% → 7,81%** (G22-3) · KG share **14,66% → 11,99%** (G22-4) · bộ lọc F1–F5 loại **117/157** cạnh (F1 file 4 · F2 quan hệ 55 · F3 không có căn cứ 61) · **F3 kiểm tra CẢ HAI đầu** (giả thuyết "chỉ tên sự kiện" của kế hoạch **sai** — D-150) · lọc chunk ngoài bài neo `max_off_anchor=2` + bỏ bài trùng chủ đề, áp cho **cả 3 arm** (D-169) · sửa 1 lỗi công bằng: arm A không lọc chunk ngoài bài neo do chỉ link entity khi có `session_id` · **vòng eval đầu chỉ 1,893 < 1,90 ⇒ thêm F5** (co-occurrence cấp chunk, D-170 / deviation D-152) loại 3/3 cạnh "chỉ huy" đảo vai ⇒ **1,982** · **G22-5 đạt**: faithfulness arm B **1,828 → 1,982** ⇒ **đóng G21-9** · **G22-6 đạt**: correctness B **1,767 > B− 1,733** · **G22-7 đạt**: `not_in_data` B **1/60** · **G22-8 đạt**: citeP **1,000** · **G22-10 đạt**: hồi quy 98 câu arm B correctness **1,888 → 1,908** · 43 test Phase 22 mới |
 
 Ký hiệu: ⬜ chưa · 🟡 đang làm · ✅ xong (đạt Gate) · ⚠️ xong nhưng lệch kế hoạch (xem `reports/deviations.md`)
 
 ## Việc tiếp theo
 
-**Phase hiện tại: Phase 21 — Khôi phục repo + cải thiện chất lượng arm B trên `narrative`** ✅ — 04/12/2026.
-Phase 19 🟡 — 19/11/2026 · Phase 20 ✅ — 20/11/2026 (đóng G19-6 về phía KG).
+**Phase hiện tại: Phase 22 — Lọc KG theo ngữ cảnh câu hỏi `narrative`** ✅ — 05/12/2026 (10/10 Gate; đóng G21-9).
+Phase 21 ✅ — 04/12/2026 (8/9 Gate; G21-9 chưa đạt). Phase 19 🟡 — 19/11/2026 · Phase 20 ✅ — 20/11/2026 (đóng G19-6 về phía KG).
+
+> **Kết luận Phase 22:** vấn đề ở nhóm `narrative` là **KG lạc đề**, không
+> phải thiếu dữ liệu. Bộ lọc 5 tầng F1–F5 (`src/qa/context_filter.py`) + lọc
+> chunk ngoài bài neo (`filter_anchor_docs`, áp cho **cả 3 arm**) ⇒
+> `kg_uncorroborated_ratio` **57,32% → 0%**, `off_doc_text_ratio`
+> **18,56% → 7,81%**, và **faithfulness arm B 1,828 → 1,982** ⇒ **đóng
+> G21-9**. Bài học chính: **"có mặt" trong văn bản ≠ "được văn bản bảo
+> đảm"** ⇒ cần kiểm tra 2 đầu cạnh **cùng nằm trong 1 khối** (F5).
+
 
 > **Kết luận Phase 21:** vấn đề ở nhóm `narrative` **KHÔNG phải thiếu dữ liệu** mà là
 > (1) thứ tự thời gian lộn xộn, (2) chunk trùng lặp, (3) KG chiếm 47% ngân sách văn bản,

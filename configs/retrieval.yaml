@@ -105,6 +105,32 @@ retrieval:
     max_parent_chars: 1400   # trần ký tự cho phần mở rộng của 1 chunk
     max_total_parents: 8     # trần **tổng** số chunk mở rộng cho 1 câu hỏi
 
+  # Phase 22 — **lọc chunk ngoài bài neo** (áp dụng cho **cả 3 arm**).
+  #
+  # Vì sao cần?
+  # ----------
+  # Đo được (Phase 21): **121/652** chunk văn bản (18,6%) trong context
+  # narrative thuộc bài **khác** bài bằng chứng ⇒ ảnh hưởng **21/60** câu.
+  # Ví dụ `q0085` — câu hỏi về "Khởi nghĩa Thái Nguyên" nhưng context có
+  # **5 chunk** của bài "Trưng Trắc" ⇒ LLM đọc nhầm diễn biến.
+  #
+  # Vì sao áp dụng cho **cả 3 arm** (A, B, B−)?
+  # --------------------------------------------
+  # Giống `parent_expansion` (D-122) ⇒ đối chiếu "KG có ích không" vẫn
+  # **công bằng**: khác biệt giữa các arm chỉ còn là KG, không phải chất
+  # lượng context văn bản.
+  anchor_filter:
+    enabled: true
+    # Số chunk ngoài bài neo được giữ tối đa (0 = cắt hoàn toàn).
+    # Đo được: 1/60 câu (`q0059` — "Nam Kỳ khởi nghĩa") có chunk bài khác
+    # **hợp lệ** ⇒ không cắt tuyệt đối.
+    max_off_anchor: 2
+    # Bỏ bài ngoài bài neo **trùng chủ đề** bài neo (nguồn nhiễu lớn nhất:
+    # "Chiến tranh Việt – Chiêm (1446)" lọt vào câu hỏi về "(1069)").
+    # Đo được: `off_doc_text_ratio` 18,56% → **5,01%**, giữ nguyên 531/531
+    # chunk bài bằng chứng.
+    drop_same_topic: true
+
 generation:
   max_tokens: 900
   temperature: 0.0

@@ -1,0 +1,92 @@
+{
+  "_meta": {
+    "phase": 22,
+    "ngay": "2026-12-05",
+    "mo_ta": "Loc KG theo ngu canh cau hoi narrative (F1-F5) + loc chunk van ban ngoai bai neo. Dich: ung G21-9 (faithfulness arm B >= 1,90).",
+    "nguon": {
+      "checkpoint_baseline": "data/eval/eval_phase21b_checkpoint.jsonl",
+      "checkpoint_sau": "data/eval/eval_phase22_checkpoint.jsonl",
+      "checkpoint_hoi_quy": "data/eval/eval_phase22_rel_checkpoint.jsonl",
+      "script_do_context": "scripts/measure_phase22_filter_impact.py",
+      "script_tong_hop": "scripts/summarize_eval.py",
+      "script_f5": "scripts/measure_phase22_f5_experiment.py"
+    },
+    "luu_y": "Judge pool Gemini-first (gemini-3.5-flash-lite -> 3.1-flash-lite -> 3.1-flash-lite-preview -> 3-flash-preview; groq: openai/gpt-oss-120b, qwen/qwen3.8-27b). judge-context-chars 9000."
+  },
+  "context_quality_offline": {
+    "buoc_chi_so": {
+      "kg_edges_total": {"truoc": 157, "sau": 40},
+      "kg_uncorroborated_ratio": {"truoc": 0.5732, "sau": 0.0},
+      "kg_file_name_total": {"truoc": 4, "sau": 0},
+      "kg_share_mean": {"truoc": 0.1466, "sau": 0.1199},
+      "off_doc_text_ratio": {"truoc": 0.1856, "sau": 0.0781},
+      "text_blocks_total": {"truoc": 652, "sau": 576},
+      "gold_chunks_giu_duoc": {"truoc": 531, "sau": 531},
+      "questions_with_gold_lost": 0
+    },
+    "ly_do_loai_canh": {
+      "F1_file_anh": 4,
+      "F2_quan_he": 55,
+      "F3_khong_co_can_cu": 61
+    },
+    "gate": {
+      "G22-1_max_kg_uncorroborated_ratio": 0.0,
+      "G22-2_max_kg_file_name_total": 0,
+      "G22-3_max_off_doc_text_ratio": 0.1,
+      "G22-4_max_kg_share_mean": 0.2,
+      "pass": true
+    }
+  },
+  "chat_luong_tra_loi_narrative_60_cau": {
+    "sau_phase22": {
+      "A": {
+        "correctness": 1.817,
+        "faithfulness": 1.966,
+        "citation_precision": 0.983,
+        "not_in_data": 0,
+        "grounding_code": 0.992
+      },
+      "B": {
+        "correctness": 1.767,
+        "faithfulness": 1.982,
+        "citation_precision": 1.0,
+        "not_in_data": 1,
+        "grounding_code": 0.9946
+      },
+      "B-": {
+        "correctness": 1.733,
+        "faithfulness": 1.982,
+        "citation_precision": 1.0,
+        "not_in_data": 2,
+        "grounding_code": 0.9955
+      }
+    },
+    "delta_vs_phase21": {
+      "faithfulness_B": {"phase21": 1.828, "phase22": 1.982, "delta": 0.154},
+      "correctness_B": {"phase21": 1.783, "phase22": 1.767, "delta": -0.016},
+      "not_in_data_B": {"phase21": 0, "phase22": 1, "delta": 1}
+    }
+  },
+  "hoi_quy_relational_multihop_98_cau": {
+    "arm_B": {
+      "correctness": {"phase21": 1.888, "phase22": 1.908, "delta": 0.02},
+      "faithfulness": {"phase21": 1.968, "phase22": 1.968, "delta": 0.0},
+      "citation_precision": {"phase21": 0.984, "phase22": 0.984, "delta": 0.0},
+      "not_in_data": {"phase21": 2, "phase22": 2}
+    },
+    "arm_A": {"correctness": {"phase21": 0.837, "phase22": 0.806, "delta": -0.031}},
+    "arm_B_minus": {"correctness": {"phase21": 0.837, "phase22": 0.827, "delta": -0.01}}
+  },
+  "gate_ket_qua": {
+    "G22-1_kg_uncorroborated_0_pct": true,
+    "G22-2_file_edges_0": true,
+    "G22-3_off_doc_text_le_10_pct": true,
+    "G22-4_kg_share_le_20_pct": true,
+    "G22-5_faithfulness_B_ge_1_90": true,
+    "G22-6_B_lon_hon_B_tru": true,
+    "G22-7_not_in_data_le_1_60": true,
+    "G22-8_citation_precision_ge_0_90": true,
+    "G22-9_test_suite_pass": true,
+    "G22-10_khong_tut_relational_multi_hop": true
+  }
+}

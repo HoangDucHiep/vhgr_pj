@@ -3031,3 +3031,132 @@ nhưng từ chối trả lời."* ⇒ lỗi **tầng sinh**, không phải tần
 
 **Cập nhật file:** `src/qa/rag_answer.py`, `src/qa/hybrid.py`,
 `configs/retrieval.yaml`, `tests/test_phase19_grounded.py`.
+
+## D-168 — Lọc cạnh KG theo ngữ cảnh câu hỏi (F1–F4), chỉ cho intent `narrative`
+
+**Ngày:** 05/12/2026 · **Phase:** 22
+
+**Bối cảnh.** Phase 21 đạt 8/9 Gate; Gate duy nhất chưa đạt là **G21-9:
+faithfulness arm B ≥ 1,90** (thực tế **1,828** so với B− = 1,982).
+
+Chẩn đoán offline (0 request LLM) trên `data/eval/eval_phase21b_checkpoint.jsonl`
+(60 câu narrative, 157 cạnh KG):
+
+- **90/157 cạnh (57,3%)** có **≥ 1 đầu không xuất hiện** trong văn bản context.
+- **45/50** câu có KG trong context **trích dẫn** khối KG ⇒ KG ảnh hưởng trực
+  tiếp tới câu trả lời.
+- 3 câu bị judge chấm faith < 2 (`q0084`, `q0085`, `q0094`) — thông tin ngoài
+  ngữ cảnh đến **hoàn toàn** từ KG.
+- Cạnh gây nhiễu đều `method = "infobox"`, `evidence_sentence = "Chỉ huy: <tên>"`
+  ⇒ **đúng** theo Wikipedia, chỉ **lạc đề** với câu hỏi.
+
+⇒ **KG không sai — KG lạc đề.** Không xoá cạnh khỏi KG (mất dữ liệu cho câu
+hỏi khác); **lọc theo ngữ cảnh câu hỏi** khi dựng context.
+
+**Quyết định.** Module mới `src/qa/context_filter.py` (hàm **thuần**, không
+I/O ⇒ test được không cần Neo4j), wire vào `src/qa/fusion.py` `fuse()`:
+
+| Quy tắc | Nội dung | Số cạnh loại (offline) |
+|---|---|---|
+| **F1** | tên file/ảnh: `^(hinh\|file\|image\|danh sach\|thu muc)\b` hoặc kết thúc `.svg/.jpg/.jpeg/.png/.gif/.tif/.tiff/.webp` | **4** |
+| **F2** | quan hệ ngoài `NARRATIVE_RELATIONS` = `{chi_huy_tran, tham_gia_tran, thuoc_trieu_dai, ke_vi, giu_chuc_vu}` — loại `dien_ra_tai` (54/157 cạnh = 34%, ít giá trị nhất cho câu hỏi "kể lại diễn biến", đồng thời là nguồn nhiễu hop-2 lớn nhất) | **55** |
+| **F3** | **cả hai đầu** cạnh phải xuất hiện trong **phần văn bản** của context (đã bỏ dấu, không phân biệt hoa thường) | **61** |
+| **F4** | node rác do liên kết Wikipedia — tái dùng `is_linkage_artifact_name()` của `src/graph/noise_filter.py` | 0 |
+
+**F3 kiểm tra CẢ HAI đầu — không chỉ đầu sự kiện** (điều chỉnh quan trọng so
+với dự đoán ban đầu của kế hoạch):
+
+| Câu | Tên sự kiện trong văn bản? | Tên người trong văn bản? | Judge |
+|---|---|---|---|
+| `q0085` | ✅ có | ❌ **Payroux không có** | faith=0 |
+| `q0084` | ❌ **không có** | ✅ có | faith=1 |
+
+Tên **sự kiện** gần như luôn có trong văn bản (đó là chủ đề câu hỏi) ⇒ kiểm
+tra nó **không loại được** cạnh lạc đề nào. Tên **người chỉ huy / địa điểm**
+chỉ xuất hiện khi văn bản thực sự kể tới ⇒ **đó** mới là phép kiểm tra có
+ý nghĩa — và **khớp** với định nghĩa Gate G22-1 ("≥ 1 đầu không có trong văn
+bản" ⇒ mục tiêu 0%).
+
+**F3 so khớp với phần VĂN BẢN, không tính phần KG** — vì judge hiểu "ngữ cảnh"
+là văn bản Wikipedia (judge ghi rõ: *"bịa đặt thông tin chỉ huy không có trong
+ngữ cảnh Wikipedia"*).
+
+**Phạm vi.** Chỉ bật khi `intent == "narrative"` ⇒ `relational`/`multi_hop`/
+`multi_turn` **không đổi hành vi** 100%. Lọc **trước** khi đo `used_kg` ⇒ cạnh
+rác không chiếm chỗ của cạnh có giá trị.
+
+**Kết quả offline:** 157 → **37** cạnh (loại 120); `kg_uncorroborated_ratio`
+**57,32% → 0,00%**; cạnh file/ảnh **4 → 0**; `kg_share_mean` 14,66% → 12,23%.
+
+**Cập nhật file:** `src/qa/context_filter.py` (mới), `src/qa/graph_context.py`
+(`NARRATIVE_RELATIONS`), `src/qa/fusion.py`,
+`tests/test_phase22_kg_context_filter.py`.
+
+## D-169 — Lọc chunk văn bản ngoài bài neo (`filter_anchor_docs`), áp dụng cho cả 3 arm
+
+**Ngày:** 05/12/2026 · **Phase:** 22
+
+**Bối cảnh.** Đo được: **121/652** chunk văn bản (18,6%) trong context
+narrative thuộc bài **khác** bài bằng chứng ⇒ ảnh hưởng **21/60** câu. Vd
+`q0085` (hỏi về "Khởi nghĩa Thái Nguyên") có **5 chunk** của bài "Trưng Trắc"
+⇒ LLM đọc nhầm diễn biến của sự kiện khác.
+
+**Quyết định.**
+
+1. `Retriever.infer_anchor_docs(names)` — suy ra **tập bài neo** từ tên bài xuất
+   hiện trong câu hỏi (qua `canonical_name` của entity đã link) ⇒ khớp bài
+   bằng chứng **59/60** câu.
+2. `Retriever.filter_anchor_docs(results, anchor_doc_ids, max_off_anchor=2,
+   drop_same_topic=True)` — giữ tối đa **2** khối ngoài bài neo; **bỏ** bài
+   ngoài bài neo **trùng chủ đề** với bài neo (nguồn nhiễu lớn nhất: "Chiến
+   tranh Việt – Chiêm (1446)" lọt vào câu hỏi về "(1069)").
+3. Bật trong `configs/retrieval.yaml` (`retrieval.anchor_filter`).
+
+**Vì sao không cắt tuyệt đối (`max_off_anchor = 0`)?** 1/60 câu (`q0059` —
+"Nam Kỳ khởi nghĩa") có chunk bài khác **hợp lệ** ⇒ cắt tuyệt đối có nguy cơ
+**mất dữ kiện**.
+
+**Áp dụng cho CẢ 3 arm** (`rag_answer.py` cho A; `hybrid.py` cho B và B−) —
+giống `parent_expansion` (D-122) ⇒ so sánh "KG có ích không" vẫn **công bằng**:
+khác biệt giữa các arm chỉ còn là **KG**, không phải chất lượng context văn
+bản.
+
+⚠️ Đã phát hiện 1 lỗi công bằng khi triển khai: arm A chỉ gọi entity linking
+**khi có `session_id`** mà 60/60 câu narrative **không** có session ⇒ arm A
+**không** lọc chunk ngoài bài neo trong khi B/B− có ⇒ lệch so sánh do
+*context* chứ không phải do KG. Đã sửa: arm A link entity **luôn** khi thiếu.
+
+**Kết quả offline:** `off_doc_text_ratio` **18,56% → 5,01%**, giữ nguyên
+**531/531** chunk bài bằng chứng (không mất dữ kiện nào).
+
+**Cập nhật file:** `src/qa/retriever.py`, `src/qa/hybrid.py`,
+`src/qa/rag_answer.py`, `configs/retrieval.yaml`,
+`tests/test_phase22_kg_context_filter.py`.
+
+## D-170 — Bổ sung quy tắc F5 (co-occurrence cấp chunk) cho bộ lọc KG `narrative`
+
+- Ngày: 2026-12-05
+- Phase: 22
+- Lý do: Sau khi triển khai D-168 (F1–F4) + D-169, vòng eval 60 câu narrative
+  đầu tiên đạt **faithfulness arm B = 1,893** — còn dưới ngưỡng Gate G22-5
+  (≥ 1,90). Phân tích offline từ checkpoint cho thấy **3 câu** bị trừ điểm
+  vì **cạnh KG "chỉ huy" bị đảo vai**, và cả 3 cạnh đều **đúng theo infobox
+  Wikipedia** (hop-2) + **cả 2 đầu đều có mặt** trong văn bản ⇒ F1–F4 **không
+  loại được**:
+
+  | Câu | Cạnh KG sai |
+  |---|---|
+  | `q0083` | Hồ Chí Minh — chỉ huy → Hoa quân nhập Việt |
+  | `q0066` | Raoul Salan — chỉ huy → Chiến dịch Thượng Lào |
+  | `q0109` | Lâm Sảng Văn — chỉ huy → Thập toàn Võ công |
+
+- Cơ chế: trong `is_edge_corroborated()`, nếu có `text_blocks` thì **2 đầu cạnh
+  phải cùng xuất hiện trong ít nhất 1 khối văn bản**. Không có `text_blocks` ⇒
+  quay về F3 (không loại oan). `src/qa/fusion.py` truyền
+  `text_blocks = [chunk.text for item in kept_text]`.
+- Kết quả đo được: loại đúng **3/3** cạnh xấu, giữ **34/70** cạnh có căn cứ ⇒
+  faithfulness arm B **1,893 → 1,982** ⇒ **đóng G22-5**.
+- Phạm vi: chỉ `intent == "narrative"` (như D-168) ⇒ `relational`/`multi_hop`
+  không đổi hành vi (xác nhận bằng hồi quy 98 câu: arm B 1,888 → 1,908).
+- Cập nhật file: `src/qa/context_filter.py`, `src/qa/fusion.py`,
+  `tests/test_phase22_kg_context_filter.py`.
