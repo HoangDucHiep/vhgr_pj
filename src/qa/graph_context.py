@@ -503,6 +503,54 @@ CONTEXT_RELATIONS: list[str] = EVENT_RELATIONS + [
     "thuoc_trieu_dai", "giu_chuc_vu", "ke_vi",
 ]
 
+#: Phase 24 — quan hệ **gia đình** — nhóm câu hỏi `relational` hỏi đúng nhóm
+#: này ("Ai là cha của X?", "Ai là vợ của Y?").
+#:
+#: Vì sao cần một tập riêng (không dùng `FAMILY_RELATIONS` của
+#: `src/graph/edge_quality.py`)?
+#: --------------------------------------------------
+#: `FAMILY_RELATIONS` chỉ gồm nhãn **KG gốc** (`cha_cua`, `me_cua`,
+#: `vo_cua`, `chong_cua`, `anh_em_cua`) — dùng cho lọc **chất lượng cạnh**
+#: (R1–R5), không phải để **xếp hạng ưu tiên** trong context.
+#:
+#: Tập này gộp thêm nhãn **đã đảo chiều** (`con_cua`, `con_cua_va_me_cua`) và
+#: nhãn **bước chuỗi** (`*_hop`) vì context hiển thị cả hai dạng.
+#:
+#: Đo được (Phase 24, offline): cạnh quan hệ gia đình ưu tiên lên đầu ⇒
+#: giữ được **85/98** đáp án ở `relational`+`multi_hop` (thay vì 80/98 khi
+#: không ưu tiên).
+FAMILY_CONTEXT_RELATIONS: frozenset[str] = frozenset({
+    "cha_cua",
+    "me_cua",
+    "vo_cua",
+    "chong_cua",
+    "con_cua",
+    "con_cua_va_me_cua",
+    "anh_em_cua",
+    "cha_cua_hop",
+    "me_cua_hop",
+    "vo_cua_hop",
+    "chong_cua_hop",
+    "con_cua_hop",
+})
+
+#: Phase 24 — quan hệ **địa điểm sinh/mất** ("sinh tại", "mất tại").
+#:
+#: Vì sao loại (khi câu hỏi **không** hỏi về nơi sinh/mất)?
+#: -----------------------------------------------------
+#: Đo được (Phase 24, offline, 156 câu `kg_first`): sau khi lọc theo anchor,
+#: nhóm `sinh tại`/`mất tại` vẫn chiếm **23,2%** ký tự KG ở `multi_turn` và
+#: **16,3%** ở `relational`+`multi_hop` — lớn nhất mọi nhóm quan hệ.
+#:
+#: Nhưng câu hỏi "X là ai?", "Ông ấy sinh năm nào?" **không** cần nơi sinh
+#: ⇒ loại cạnh đó khi câu hỏi không hỏi về nơi sinh/mất ⇒ KG share giảm
+#: (30,0% và 19,6%) mà **giữ nguyên** số đáp án (85/98 và 34/58).
+PLACE_RELATIONS: frozenset[str] = frozenset({
+    "sinh_tai",
+    "mat_tai",
+    "dong_doi_tai",
+})
+
 #: Quan hệ **sinh tử** — nhiễu nặng cho câu hỏi tự sự.
 #:
 #: Vì sao phải loại?

@@ -1,0 +1,142 @@
+{
+  "_meta": {
+    "phase": 24,
+    "ngay": "2026-12-06",
+    "mo_ta": "Loc KG theo ANCHOR (chu the cau hoi) + chuoi quan he cho nhom kg_first (relational/multi_hop/multi_turn), dong thoi cap KG share 35%.",
+    "nguon": {
+      "checkpoint_truoc_relational_multihop": "data/eval/eval_phase22_rel_checkpoint.jsonl",
+      "checkpoint_truoc_multi_turn": "data/eval/eval_phase23_mt_checkpoint.jsonl",
+      "checkpoint_sau_relational_multihop": "data/eval/eval_phase24_rel_checkpoint.jsonl",
+      "checkpoint_sau_multi_turn": "data/eval/eval_phase24_mt_checkpoint.jsonl",
+      "script_do_offline": "scripts/measure_phase24_kg_anchor_filter.py",
+      "script_tong_hop": "scripts/summarize_eval.py"
+    },
+    "nguyen_tac": "G1 chuoi quan he luon giu; G2 canh cham anchor; G3 fallback fail-open khi loc ra rong; G4 loai canh noi sinh/mat khi cau hoi khong hoi ve noi sinh/mat."
+  },
+  "chat_luong_context_offline_theo_nhom": {
+    "relational_multi_hop_98_cau": {
+      "kg_share": {
+        "truoc": 0.5656,
+        "sau": 0.2993
+      },
+      "kg_edges_per_question": {
+        "truoc": 21.2,
+        "sau": 7.25
+      },
+      "gold_in_kg_or_text": {
+        "truoc": "87/98",
+        "sau": "85/98"
+      },
+      "questions_with_empty_kg": 0,
+      "questions_with_fallback": 0,
+      "chi_tiet": {
+        "relational_58": {
+          "share_sau": 0.3087,
+          "edges_sau": 8.41,
+          "gold_sau": "47/58"
+        },
+        "multi_hop_40": {
+          "share_sau": 0.2857,
+          "edges_sau": 5.58,
+          "gold_sau": "38/40"
+        }
+      }
+    },
+    "multi_turn_58_cau": {
+      "kg_share": {
+        "truoc": 0.5603,
+        "sau": 0.1962
+      },
+      "kg_edges_per_question": {
+        "truoc": 21.48,
+        "sau": 4.4
+      },
+      "gold_in_kg_or_text": {
+        "truoc": "34/58",
+        "sau": "34/58"
+      },
+      "questions_with_empty_kg": 0,
+      "questions_with_fallback": 0
+    },
+    "narrative_60_cau": {
+      "kg_share": 0.1153,
+      "kg_uncorroborated_ratio": 0.0,
+      "kg_file_name_total": 0,
+      "luu_y": "KHONG doi — bo loc F1-F5 cua Phase 22 nguyen vẹn (chi ap cho intent != narrative)"
+    },
+    "phat_hien_quan_trong": "Sau khi loc theo anchor, nhom 'sinh tai'/'mat tai' van chiem 23,2% ky tu KG o multi_turn va 16,3% o relational+multi_hop — lon nhat moi nhom quan he. Loai nhom nay khi cau hoi KHONG hoi ve noi sinh/mat => KG share giam them ma GIU NGUYEN so dap an."
+  },
+  "quyet_dinh_tham_so": {
+    "KG_SHARE_CAP_KG_FIRST": 0.35,
+    "MIN_KG_CHARS_KG_FIRST": 3000,
+    "FAMILY_CONTEXT_RELATIONS": [
+      "cha_cua",
+      "me_cua",
+      "vo_cua",
+      "chong_cua",
+      "con_cua",
+      "con_cua_va_me_cua",
+      "anh_em_cua",
+      "cha_cua_hop",
+      "me_cua_hop",
+      "vo_cua_hop",
+      "chong_cua_hop",
+      "con_cua_hop"
+    ],
+    "PLACE_RELATIONS": [
+      "sinh_tai",
+      "mat_tai",
+      "dong_doi_tai"
+    ],
+    "MIN_ANCHOR_NAME_LEN": 4
+  },
+  "sweep_cap_offline": {
+    "relational_multi_hop": {
+      "0.30_1200": {
+        "share": 0.263,
+        "gold": "80/98"
+      },
+      "0.35_2000": {
+        "share": 0.305,
+        "gold": "85/98"
+      },
+      "0.35_3000": {
+        "share": 0.339,
+        "gold": "85/98"
+      },
+      "0.35_3000_drop_place": {
+        "share": 0.3,
+        "gold": "85/98"
+      }
+    },
+    "multi_turn": {
+      "0.30_1200": {
+        "share": 0.231,
+        "gold": "30/58"
+      },
+      "0.35_2000": {
+        "share": 0.258,
+        "gold": "34/58"
+      },
+      "0.35_3000": {
+        "share": 0.266,
+        "gold": "34/58"
+      },
+      "0.35_3000_drop_place": {
+        "share": 0.196,
+        "gold": "34/58"
+      }
+    },
+    "ket_luan": "Cau hinhinh 0.35 + san 3000 + loai noi sinh/mat khi khong duoc hoi => dat ca G24-1 (share) va G24-3 (dap an) cung luc."
+  },
+  "gate_ket_qua": {
+    "G24-1_kg_share_mean": true,
+    "G24-2_edges_per_question_le_12": true,
+    "G24-3_gold_khong_giam_qua_2_cau": true,
+    "G24-4_narrative_khong_doi": true,
+    "G24-5_test_suite_pass": true,
+    "G24-6_llm_relational_multihop": null,
+    "G24-7_llm_multi_turn": null,
+    "G24-8_khong_cau_nao_mat_het_KG": true
+  }
+}

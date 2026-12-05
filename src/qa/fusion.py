@@ -82,6 +82,53 @@ KG_BUDGET_RATIO_NARRATIVE = 0.15
 #: hơn (cha/mẹ/vợ ⇒ tra KG), còn `narrative` cần **văn bản** nhiều hơn.
 MIN_TEXT_RATIO_NARRATIVE = 0.70
 
+#: Phase 24 — trần **tỉ lệ KG thực tế** cho nhóm `kg_first` (khác `narrative`).
+#:
+#: Vì sao cần?
+#: -----------
+#: `KG_FIRST_BUDGET_RATIO` (0,40) giới hạn ngân sách KG theo `char_budget`
+#: (12.000) — nhưng phần **văn bản** thực tế thường dùng **chưa hết** ngân
+#: sách của nó (bị giới hạn bởi **số chunk** truy xuất được) ⇒ KG chiếm
+#: tỉ lệ lớn hơn nhiều so với dự kiến.
+#:
+#: Đo được (Phase 23, offline trên 156 câu `kg_first`):
+#:
+#: | Nhóm | KG share thực tế |
+#: |---|---|
+#: | `relational` + `multi_hop` | **57,5%** |
+#: | `multi_turn` | **57,1%** |
+#:
+#: ⇒ Vượt xa `KG_FIRST_BUDGET_RATIO` (0,40) và ngưỡng 20% của D-166 ⇒
+#: LLM bị ngợp bởi cạnh KG lạc đề.
+#:
+#: ⇒ Cap theo **văn bản thực dùng** (giống `narrative` ở
+#: `KG_BUDGET_RATIO_NARRATIVE`) ⇒ KG ≤ 35% của (KG + text thực dùng).
+#:
+#: ⚠️ Vì sao 0,35 chứ không phải 0,30?
+#: ---------------------------------
+#: Đo được (offline, 156 câu `kg_first`) với ưu tiên cạnh (chain → gia đình):
+#:
+#: | Cap | `relational`+`multi_hop` | `multi_turn` |
+#: |---|---|---|
+#: | 0,30 + sàn 1.200 | 26,3% · **80/98** đáp án | 23,1% · **30/58** |
+#: | 0,35 + sàn 3.000 | 33,8% · **85/98** đáp án | 26,6% · **34/58** |
+#:
+#: ⇒ 0,35 + sàn 3.000 là cấu hình **giữ được đáp án nhiều nhất** trong khi
+#: vẫn giảm KG share từ 57% xuống ~34%.
+KG_SHARE_CAP_KG_FIRST = 0.35
+
+#: Số ký tự KG **tối thiểu** cho nhóm `kg_first`.
+#:
+#: Vì sao cần sàn?
+#: ---------------
+#: Câu hỏi `relational` đôi khi có văn bản rất ngắn (1 chunk, ~1.400 ký
+#: tự) ⇒ cap theo tỉ lệ sẽ bóp KG về ~600 ký tự ⇒ mất luôn quan hệ cần
+#: thiết ⇒ LLM trả "không có trong dữ liệu".
+#:
+#: Đo được: sàn 3.000 ký tự ⇒ giữ được **85/98** đáp án (`relational`+
+#: `multi_hop`) và **34/58** (`multi_turn`) — tốt nhất trong các ngưỡng đo.
+MIN_KG_CHARS_KG_FIRST = 3000
+
 
 @dataclass
 class FusedContext:
@@ -287,6 +334,44 @@ def _kg_char_size(edges: list[dict[str, Any]]) -> int:
     return total
 
 
+def _sort_edges_by_priority(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sắp cạnh KG theo **mức ưu tiên** (Phase 24).
+
+    Vì sao cần sắp?
+    ----------------
+    `fuse()` giữ cạnh **theo thứ tự** cho tới khi hết ngân sách ký tự ⇒
+    cạnh nằm **sau** sẽ bị cắt oan. Vì vậy phải đưa cạnh **quan trọng
+    nhất** lên đầu.
+
+    Thứ tự ưu tiên (đo được offline trên 156 câu `kg_first`):
+
+    1. **Cạnh chuỗi quan hệ** (`chain_2hop` / `chain_result` / `*_hop`) —
+       mang **đáp án** của câu hỏi `multi_hop` (D-120).
+    2. **Cạnh quan hệ gia đình** (`cha_cua`, `me_cua`, `vo_cua`, `chong_cua`,
+       `con_cua`, `anh_em_cua`…) — nhóm câu hỏi `relational` hỏi đúng nhóm
+       này ("Ai là cha của X?") ⇒ cạnh này **thường là đáp án**.
+    3. Cạnh còn lại — giữ nguyên thứ tự gốc.
+
+    Args:
+        edges: Danh sách cạnh.
+
+    Returns:
+        Danh sách cạnh đã sắp xếp (mới — không sửa list gốc).
+    """
+    from src.qa.graph_context import FAMILY_CONTEXT_RELATIONS
+    from src.qa.kg_anchor_filter import is_chain_edge
+
+    def _rank(edge: dict[str, Any]) -> int:
+        if is_chain_edge(edge):
+            return 0
+        relation = str(edge.get("relation") or "")
+        if relation in FAMILY_CONTEXT_RELATIONS:
+            return 1
+        return 2
+
+    return sorted(edges, key=_rank)
+
+
 def fuse(
     *,
     intent: IntentResult,
@@ -412,6 +497,29 @@ def fuse(
         # Cap theo tỷ lệ KG/thực-tế ⇒ KG ≤ 15% của (KG + text thực dùng).
         ratio = KG_BUDGET_RATIO_NARRATIVE
         kg_budget = min(kg_budget, int(used_text * ratio / max(1.0 - ratio, 1e-6)))
+    elif kept_text and strategy in ("kg_first", "both"):
+        # Phase 24 — cap tương tự cho nhóm `kg_first` (khác `narrative`):
+        # KG ≤ 35% của (KG + text thực dùng).
+        #
+        # Vì sao cần?
+        # -----------
+        # `KG_FIRST_BUDGET_RATIO` (0,40) tính trên `char_budget` (12.000)
+        # nhưng văn bản thực dùng thường **ít hơn nhiều** ⇒ KG chiếm tỉ lệ
+        # thực tế tới **57–59%** (đo được ở Phase 23) ⇒ ngợp.
+        ratio = KG_SHARE_CAP_KG_FIRST
+        cap = int(used_text * ratio / max(1.0 - ratio, 1e-6))
+        kg_budget = min(kg_budget, max(cap, MIN_KG_CHARS_KG_FIRST))
+        # Phase 24 — sắp cạnh theo **mức ưu tiên** trước khi cap.
+        #
+        # Vì sao?
+        # ------
+        # `fuse()` giữ cạnh **theo thứ tự** cho tới khi hết ngân sách ⇒ cạnh
+        # quan trọng phải nằm **trước** cạnh nhiễu, nếu không nó bị cắt oan.
+        #
+        # Đo được (offline, 156 câu `kg_first`): cap 0,35 + sàn 3.000 ký tự
+        # giữ được **85/98** đáp án (`relational`+`multi_hop`) và **34/58**
+        # (`multi_turn`).
+        edges = _sort_edges_by_priority(edges)
     used_kg = 0
     kept_edges: list[dict[str, Any]] = []
     for edge in edges:
@@ -511,4 +619,14 @@ def fuse(
     return fused
 
 
-__all__ = ["KG_BUDGET_RATIO", "FusedContext", "fuse"]
+__all__ = [
+    "KG_BUDGET_RATIO",
+    "KG_BUDGET_RATIO_NARRATIVE",
+    "KG_FIRST_BUDGET_RATIO",
+    "KG_SHARE_CAP_KG_FIRST",
+    "MIN_KG_CHARS_KG_FIRST",
+    "MIN_TEXT_RATIO",
+    "MIN_TEXT_RATIO_NARRATIVE",
+    "FusedContext",
+    "fuse",
+]

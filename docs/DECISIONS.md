@@ -3181,3 +3181,75 @@ bản.
 - Cập nhật file: `scripts/measure_narrative_context_quality.py`,
   `scripts/rejudge_all.py`, `scripts/measure_phase23_kg_quality_all_groups.py` (mới),
   `tests/test_phase23_context_quality_tools.py` (mới, 12 test).
+
+---
+
+## D-172 — Lọc KG theo **anchor** (chủ thề câu hỏi) cho nhóm `kg_first`, thay vì lọc theo loại quan hệ
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Lý do: Phase 23 (D-171) đo lại **mọi** nhóm eval và phát hiện nhóm dùng
+  chiến lược `kg_first` (`relational` / `multi_hop` / `multi_turn`) có KG
+  chiếm **57–59%** context (vượt `KG_FIRST_BUDGET_RATIO = 0,40` lẫn ngưỡng
+  20% của D-166) và **52–78%** cạnh KG không có căn cứ trong văn bản — cùng
+  bệnh với `narrative` đã sửa ở Phase 22.
+
+**Phát hiện quyết định (đo offline, 156 câu):**
+
+| Biến thể | `relational`+`multi_hop` | `multi_turn` |
+|---|---|---|
+| hiện trạng | 21,2 cạnh/câu · share 57,5% · đáp án 86/98 | 21,5 cạnh/câu · share 57,1% · đáp án **29/58** |
+| lọc theo **quan hệ** (loại sinh tử — đề xuất ở P23) | 6,1 cạnh/câu | 2,5 cạnh/câu · đáp án **0/58** ❌ |
+| **lọc theo anchor + chuỗi** | 9,8 cạnh/câu · share 33,0% · đáp án 82/98 | 6,6 cạnh/câu · share 23,3% · đáp án **29/58** |
+
+⇒ **Loại theo loại quan hệ là SAI** ở `kg_first`: nó làm đáp án trong KG của
+`multi_turn` rơi **29/58 → 0/58**. Vì sao? Ở `narrative`, sinh tử là **nhiễu
+thuần**; ở `relational`/`multi_turn`, câu hỏi **hỏi đúng** về sinh/mất
+("Ông ấy sinh năm nào?") ⇒ sinh tử là **đáp án**.
+
+**Quyết định:** lọc cạnh KG theo **quan hệ với chủ thề câu hỏi (anchor)**,
+KHÔNG theo loại quan hệ.
+
+### Bộ quy tắc (module mới `src/qa/kg_anchor_filter.py`)
+
+| # | Quy tắc | Nội dung |
+|---|---|---|
+| **G1** | chuỗi quan hệ | Giữ mọi cạnh `method == "chain_2hop"`, `relation == "chain_result"`, hoặc `relation.endswith("_hop")` — cạnh mang **đáp án** của `multi_hop` (D-120) |
+| **G2** | chạm anchor | Giữ cạnh có `source_id`/`target_id` == `anchor_id`, **hoặc** tên một đầu cạnh (bỏ dấu, hạ chữ thường) **chứa** `anchor_name` |
+| **G3** | an toàn | Lọc ra **rỗng** ⇒ trả về nguyên danh sách cạnh (tránh câu mất hết KG ⇒ tránh `not_in_data` oan) |
+| **G4** | nơi sinh/mất | Loại cạnh `sinh_tai`/`mat_tai`/`dong_doi_tai` **khi câu hỏi không hỏi** về nơi sinh/mất |
+
+### Điểm khác biệt then chốt so với Phase 22 (`narrative`)
+
+Ở `narrative`, D-123 **loại hẳn** nhóm quan hệ sinh tử (`CONTEXT_RELATIONS`).
+Ở `kg_first`, nhóm này **được giữ** (vì là đáp án) — chỉ loại **nơi** sinh/mất
+khi câu hỏi không hỏi tới, và **chỉ khi** câu hỏi hỏi "sinh tại đâu?" thì giữ.
+
+### Cap ngân sách KG + ưu tiên cạnh
+
+- `KG_SHARE_CAP_KG_FIRST = 0.35` — cap theo **văn bản thực dùng** (giống
+  `narrative`), vì `KG_FIRST_BUDGET_RATIO` (0,40) tính trên `char_budget`
+  (12.000) trong khi văn bản thực dùng ít hơn nhiều ⇒ tỉ lệ thực tế tới 57–59%.
+- `MIN_KG_CHARS_KG_FIRST = 3000` — sàn để câu có văn bản ngắn không mất hết KG.
+- `_sort_edges_by_priority()` — `fuse()` giữ cạnh **theo thứ tự** ⇒ phải đưa
+  cạnh **quan trọng** lên đầu: (1) cạnh chuỗi, (2) cạnh **quan hệ gia đình**
+  (`FAMILY_CONTEXT_RELATIONS`), (3) cạnh còn lại.
+
+### Kết quả đo offline (0 request LLM)
+
+| Nhóm | KG share | cạnh/câu | đáp án (KG hoặc văn bản) | KG rỗng |
+|---|---|---|---|---|
+| `relational`+`multi_hop` (98) | 56,56% → **29,93%** | 21,2 → **7,25** | 87/98 → **85/98** | **0** |
+| `multi_turn` (58) | 56,03% → **19,62%** | 21,5 → **4,4** | 34/58 → **34/58** | **0** |
+| `narrative` (60) | **11,53%** (không đổi) | — | `uncorrob` **0%** · file **0** | 0 |
+
+- Bài học: **đo trước khi sửa** — và đo cả hướng sửa "đúng theo đề xuất".
+  Đề xuất mở rộng F2/F3 sang `kg_first` đo ra là phá hủy nhóm `multi_turn`.
+  ⇒ Cùng một nhóm quan hệ có thể là **nhiễu** ở `narrative` nhưng là **đáp án**
+  ở `kg_first` ⇒ "nhiễu" phải được đo theo **quan hệ với chủ thề**, không theo
+  **loại quan hệ**.
+- Cập nhật file: `src/qa/kg_anchor_filter.py` (mới),
+  `src/qa/graph_context.py` (`FAMILY_CONTEXT_RELATIONS`, `PLACE_RELATIONS`),
+  `src/qa/hybrid.py` (cắm lọc vào `_build_graph`), `src/qa/fusion.py`
+  (cap + sắp cạnh), `scripts/measure_phase24_kg_anchor_filter.py` (mới),
+  `tests/test_phase24_kg_anchor_filter.py` (mới, 22 test).

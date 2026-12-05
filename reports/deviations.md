@@ -2571,3 +2571,35 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
   giữ **34/70** cạnh có giá trị thay vì cắt toàn bộ KG.
 - Cập nhật file: `src/qa/context_filter.py`, `src/qa/fusion.py`,
   `tests/test_phase22_kg_context_filter.py`, `docs/DECISIONS.md` (D-170).
+
+## D-153 — Lọc KG theo **anchor** thay vì lọc theo **loại quan hệ** + thêm G4 (loại nơi sinh/mất có điều kiện)
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Loại: kỹ thuật
+- Kế hoạch: Phase 24 §0 mô tả sẵn **phát hiện quyết định** là "lọc theo quan hệ
+  với chủ thề câu hỏi (anchor)" và quy định `KG_SHARE_CAP_KG_FIRST = 0.30` +
+  `MIN_KG_CHARS_KG_FIRST = 1200`.
+- Thực tế:
+  1. **Xác nhận** phát hiện quyết định: đề xuất ở Phase 23 ("mở rộng F2/F3 sang
+     `kg_first` — loại quan hệ sinh tử") **đo ra SAI**: đáp án trong KG của
+     `multi_turn` rơi **29/58 → 0/58**.
+  2. **Lệch** với cap 0,30 + sàn 1.200: quét offline cho thấy cấu hình đó chỉ
+     giữ được **80/98** đáp án (`relational`+`multi_hop`) ⇒ **vượt** G24-3
+     (≥ 85/98). Cấu hình **0,35 + sàn 3.000 + sắp cạnh theo ưu tiên** giữ được
+     **85/98** và **34/58** ⇒ đạt G24-1/G24-2/G24-3 cùng lúc.
+  3. **Bổ sung G4** (quy tắc không có trong kế hoạch): loại cạnh **nơi sinh /
+     nơi mất** (`sinh_tai`/`mat_tai`) **khi câu hỏi không hỏi** về nơi sinh/mất.
+     Đo được: giảm KG share thêm **3,9 điểm** (`multi_turn`: 26,6% → 19,6%)
+     mà **không** mất đáp án nào; đây là cấu hình **duy nhất** đạt được cả
+     G24-1 (share) lẫn G24-3 (đáp án) cùng lúc.
+  4. **Bổ sung** `_sort_edges_by_priority()` — `fuse()` giữ cạnh **theo thứ
+     tự** nên cạnh quan trọng bị cắt oan nếu không sắp trước.
+- Xử lý: chấp nhận cả 4 điểm — đều là **đo đạc trước khi chốt**, không đổi
+  triết lý của kế hoạch (vẫn là "lọc theo quan hệ với chủ thề"), chỉ hiệu chỉnh
+  tham số và bổ sung 1 quy tắc nhỏ có đo bằng số.
+- Ảnh hưởng: `narrative` **không** đổi (đường F1–F5 nguyên vẹn) ⇒ an toàn.
+- Cập nhật file: `src/qa/kg_anchor_filter.py`, `src/qa/graph_context.py`,
+  `src/qa/fusion.py`, `src/qa/hybrid.py`,
+  `scripts/measure_phase24_kg_anchor_filter.py`,
+  `tests/test_phase24_kg_anchor_filter.py`, `docs/DECISIONS.md` (D-172).

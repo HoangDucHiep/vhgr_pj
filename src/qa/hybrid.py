@@ -46,6 +46,7 @@ from src.qa.graph_context import (
     GraphContextBuilder,
 )
 from src.qa.intent import IntentResult, classify, is_narrative_question
+from src.qa.kg_anchor_filter import filter_edges_by_anchor, question_asks_place
 from src.qa.rag_answer import (
     NO_DATA_ANSWER,
     cited_context_available,
@@ -443,10 +444,13 @@ class HybridAnswerer:
         """
         context = GraphContext()
         entity_id = ""
+        anchor_name = ""
         if linked:
             entity_id = linked[0][1]
+            anchor_name = linked[0][2]
         elif session.last_subject_entity_id:
             entity_id = session.last_subject_entity_id
+            anchor_name = session.last_subject_name
 
         # D-120: chuỗi quan hệ ("cha của cha X") — ưu tiên cao nhất vì 1-hop
         # **không** chứa mắt xích thứ hai ⇒ không có câu trả lời.
@@ -498,6 +502,50 @@ class HybridAnswerer:
                     not in {e["entity_id"] for e in context.entities}
                 )
                 context.source = f"{context.source}+chunk_expansion"
+
+        # Phase 24 — lọc cạnh KG theo **chủ thề câu hỏi** (anchor).
+        #
+        # Vì sao?
+        # --------
+        # Đo được (Phase 23, offline): nhóm `kg_first` (`relational`,
+        # `multi_hop`, `multi_turn`) có KG chiếm **57–59%** context và
+        # **52–78%** cạnh KHÔNG có căn cứ trong văn bản — cùng bệnh với
+        # `narrative` đã sửa ở Phase 22.
+        #
+        # Vì sao KHÔNG lọc theo quan hệ (như Phase 22)?
+        # -------------------------------------------
+        # Đo được: loại nhóm quan hệ sinh tử (`sinh/mất tại`, `sinh/mất
+        # năm`) làm đáp án trong KG của `multi_turn` rơi từ **29/58 → 0/58**
+        # ⇒ phá hủy nhóm câu hỏi "sinh năm nào / mất năm nào".
+        #
+        # ⇒ Thay vào đó: giữ cạnh **chạm anchor** + cạnh **chuỗi quan hệ**
+        # (mang đáp án của `multi_hop` — D-120).
+        #
+        # ⚠️ Chỉ áp cho intent **khác** `narrative` — `narrative` đã có bộ
+        # lọc F1–F5 trong `fusion.py` (bảo hiểm Gate G24-4).
+        if intent.intent != "narrative" and context.edges:
+            # Phase 24 — loại cạnh **nơi sinh/mất** khi câu hỏi không hỏi
+            # về chúng (đo được: giảm KG share mà **không** mất đáp án).
+            drop_place = not question_asks_place(question)
+            filtered, anchor_stats = filter_edges_by_anchor(
+                context.edges,
+                anchor_id=entity_id,
+                anchor_name=anchor_name,
+                drop_place=drop_place,
+            )
+            logger.info(
+                "Lọc KG theo anchor (%s): %d → %d cạnh "
+                "(chain=%d, anchor=%d, loại=%d, nơi sinh/mất=%d, fallback=%s)",
+                intent.intent,
+                len(context.edges),
+                len(filtered),
+                anchor_stats["kept_chain"],
+                anchor_stats["kept_anchor"],
+                anchor_stats["dropped_off_anchor"],
+                anchor_stats["dropped_place"],
+                anchor_stats["fallback_all"],
+            )
+            context.edges = filtered
         return context
 
     @staticmethod

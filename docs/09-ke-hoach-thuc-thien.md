@@ -1256,6 +1256,46 @@ pytest -q tests/test_phase23_context_quality_tools.py
 
 ---
 
+## Phase 24 — Lọc KG theo anchor cho nhóm `kg_first`
+
+**Mục tiêu:** nhóm `kg_first` (`relational` 58 + `multi_hop` 40 + `multi_turn` 58) có KG chiếm **57–59%** context — cùng bệnh với `narrative` đã sửa ở Phase 22 — nhưng **không** thể dùng cùng một cách lọc.
+
+**Vì sao khác?** Đo offline (156 câu): nếu loại nhóm quan hệ sinh tử (như D-123 cho `narrative`) thì đáp án trong KG của `multi_turn` rơi **29/58 → 0/58** ⇒ ở `narrative` sinh tử là **nhiễu**, ở `kg_first` nó là **đáp án** ⇒ phải lọc theo **quan hệ với chủ thề (anchor)**.
+
+**Input contract**
+- `data/eval/eval_phase22_rel_checkpoint.jsonl` — baseline `relational`+`multi_hop` (98 câu).
+- `data/eval/eval_phase23_mt_checkpoint.jsonl` — baseline `multi_turn` (58 câu).
+
+**Output contract**
+- `src/qa/kg_anchor_filter.py` — `filter_edges_by_anchor()` (G1 chuỗi · G2 anchor · G3 fallback · G4 nơi sinh/mất).
+- `src/qa/graph_context.py` — `FAMILY_CONTEXT_RELATIONS`, `PLACE_RELATIONS`.
+- `src/qa/hybrid.py` — cắm bộ lọc vào `_build_graph` (chỉ khi intent ≠ `narrative`).
+- `src/qa/fusion.py` — cap `KG_SHARE_CAP_KG_FIRST = 0.35` + sàn `MIN_KG_CHARS_KG_FIRST = 3000` + `_sort_edges_by_priority()`.
+- `scripts/measure_phase24_kg_anchor_filter.py` — đo offline trước/sau.
+- `tests/test_phase24_kg_anchor_filter.py` — 22 test.
+
+**Lệnh kiểm thử**
+```bash
+python scripts/measure_phase24_kg_anchor_filter.py \
+    data/eval/eval_phase22_rel_checkpoint.jsonl \
+    data/eval/eval_phase23_mt_checkpoint.jsonl
+pytest -q tests/test_phase24_kg_anchor_filter.py
+```
+
+**Gate**
+- [x] G24-1 — KG share: rel+hop **29,93%** (≤35%) · multi_turn **19,62%** (≤25%)
+- [x] G24-2 — cạnh KG/câu: **7,25** · **4,4** (≤ 12)
+- [x] G24-3 — đáp án: **85/98** (≥85) · **34/58** (≥33)
+- [x] G24-4 — `narrative` không đổi: share 11,53% · uncorrob 0% · file 0
+- [x] G24-5 — test suite pass (22 test mới, full suite 0 fail)
+- [ ] G24-6 — LLM arm B `relational`+`multi_hop`: correctness ≥ 1,858 · faithfulness ≥ 1,90
+- [ ] G24-7 — LLM arm B `multi_turn`: correctness ≥ 1,864 · `not_in_data` ≤ 2/58
+- [x] G24-8 — không câu nào mất hết KG: **0/156**
+
+⇒ **6/8 Gate đạt** (G24-6/G24-7 đang chạy eval LLM).
+
+---
+
 ## Phụ lục 1 — Hợp đồng dữ liệu (bất biến xuyên suốt)
 
 | Đối tượng | Format | Ghi chú |
