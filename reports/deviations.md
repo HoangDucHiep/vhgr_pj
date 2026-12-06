@@ -2695,3 +2695,28 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
   tính trung bình — nếu không, mẫu số sai lệch âm thầm.
 - Cập nhật file: `data/eval/eval_phase24_rel_checkpoint.jsonl`,
   `scripts/phase24_summarize.py` (mới).
+## D-158 — Ổ đĩa ngoài `sda1` **mất mount** sau reboot ⇒ repo biến mất khỏi workspace; remote SSH **không còn key hợp lệ**
+
+- Ngày: 2026-12-07
+- Phase: 24 (bước chốt tài liệu & push)
+- Loại: hạ tầng
+- Vấn đề 1 — **mount mất**: `/media/hoanghiep/All/Codes/NPL/vhgr_pj` là **thư mục
+  rỗng** (chỉ có `configs/` `data/` rỗng), trong khi repo thật nằm ở
+  `/media/hoanghiep/All1/Codes/NPL/vhgr_pj` trên ổ `sda1` **chưa được mount**
+  sau reboot ⇒ `git`, `pytest`, mọi script đều chạy nhầm thư mục.
+- Xử lý: `udisksctl mount -b /dev/sda1` ⇒ mount tại `/media/hoanghiep/All1`.
+  Không thể `bind-mount` sang đường dẫn cũ (cần `sudo`, không có password
+  không tương tác) ⇒ chạy mọi lệnh tại `/media/hoanghiep/All1/Codes/NPL/vhgr_pj`.
+  ⇒ **Bài học (giống D-149):** trước khi chạy lệnh nào phải **xác nhận repo
+  đang mount** (`ls src/ docs/ scripts/` + `git log`), nếu không sẽ tạo/sửa file
+  trong thư mục rỗng và mất công.
+- Vấn đề 2 — **remote SSH không dùng được**: `origin` là
+  `ssh://git@ssh.github.com:443/...` nhưng key `id_ed25519` **không** được
+  đăng ký trên GitHub ⇒ `Permission denied (publickey)` ⇒ `git push` treo
+  120 giây rồi fail (exit 0 do `| tail` che mất lỗi).
+- Xử lý: đổi `origin` sang **HTTPS** (`https://github.com/HoangDucHiep/vhgr_pj.git`),
+  credential đã có sẵn trong `~/.git-credentials` ⇒ push thành công
+  (`b915a1d..1c470ac`).
+- Bài học: (1) `git push` qua pipe phải kiểm tra `PIPESTATUS`, không tin `exit`
+  code của `tail`; (2) nên **luôn kiểm tra remote** bằng `ssh -T` / `git ls-remote`
+  trước khi dựa vào nó.
