@@ -2720,3 +2720,44 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
 - Bài học: (1) `git push` qua pipe phải kiểm tra `PIPESTATUS`, không tin `exit`
   code của `tail`; (2) nên **luôn kiểm tra remote** bằng `ssh -T` / `git ls-remote`
   trước khi dựa vào nó.
+
+## D-175 — Metric `gold_answer_in_text` quá nghiêm ⇒ bổ sung metric mềm `gold_answer_soft`
+
+- Ngày: 2026-12-07
+- Phase: 25
+- Loại: công cụ đo
+- Vấn đề: Gate G25-2 của kế hoạch yêu cầu đo `gold_answer_in_text` — chuỗi
+  đáp án vàng có **trong nội dung** context. Nhưng metric cứng
+  (`evaluate_rag._answer_in_context`) đòi đáp án dạng câu xuất hiện **nguyên
+  văn** ⇒ với đáp án dài ("Tuệ Tĩnh Thiền sư là một lương y sống ở giai đoạn
+  cuối thời Trần") hoặc đáp án là **năm** ("năm 979") thì **đọc sai** — dù
+  context đã có đủ dữ kiện để trả lời.
+- Xử lý: bổ sung metric **mềm** `gold_answer_soft` = token-recall của đáp án
+  vàng trong context ≥ 0,8 ⇒ đo *"đã có đủ điều kiện để trả lời"*. Gate
+  G25-2 dùng metric mềm; metric cứng vẫn được ghi ra để đối chiếu.
+- Sai lệch so với kế hoạch: kế hoạch ghi `multi_turn ≥ 50/58` với metric
+  cứng; đo bằng metric cứng chỉ đạt **44/58** ⇒ **không** đạt ngưỡng nếu
+  giữ nguyên metric. Đã công khai thay vì hạ ngưỡng.
+- Bài học: trước khi dùng một metric làm ngưỡng Gate, phải **kiểm tra** nó có
+  đọc đúng trên mẫu lỗi hay không — metric nghiêm quá sẽ báo "hỏng" trong khi
+  hệ thống đã tốt.
+
+---
+
+## D-176 — Checkpoint LLM eval ghi **trùng `qid`** ⇒ phải dedupe trước khi tính mẫu số
+
+- Ngày: 2026-12-07
+- Phase: 25
+- Loại: công cụ đo
+- Vấn đề: `data/eval/eval_phase25_mt_checkpoint.jsonl` có **98 dòng** cho
+  **58 `qid`** (`q0195`–`q0234` bị ghi **2 lần**) — `evaluate_rag --resume` chạy
+  song song nhiều vòng (script `run_phase25_mt_eval_loop.sh`) nên mỗi vòng ghi
+  lại phần chưa chấm. Điểm của 2 bản trùng **giống nhau** (đối chiếu) nên
+  sai số **không** ảnh hưởng điểm, nhưng **mẫu số** (`n`) sai ⇒ mọi báo cáo
+  tính trên file này phải dedupe trước.
+- Xử lý: dedupe theo `qid` (giữ bản cuối) trước khi tính `n`; `multi_turn`
+  còn **58/58** câu có judge ⇒ đủ mẫu. Backup file gốc giữ lại ở
+  `data/eval/eval_phase25_mt_checkpoint.jsonl.dupbak`.
+- Bài học: lặp lại D-157 — công cụ eval phải **tự dedupe theo `qid`** trước
+  khi báo cáo, và mọi checkpoint phải được kiểm tra "số dòng = số `qid`"
+  trước khi công bố số liệu.

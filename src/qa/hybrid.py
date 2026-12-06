@@ -38,6 +38,7 @@ from src.common.config import REPO_ROOT, load_config
 from src.common.llm_client import LLMClient
 from src.common.logger import get_logger
 
+from src.qa.anchor_injection import apply_anchor_injection
 from src.qa.conversation import SessionStore, rewrite_question
 from src.qa.fusion import FusedContext, fuse
 from src.qa.graph_context import (
@@ -285,6 +286,17 @@ class HybridAnswerer:
         if rewritten != question:
             logger.info("Query rewriting: %r → %r", question, rewritten)
 
+        # Phase 25 — lượt sau của hội thoại dùng **đại từ** ("Ông ấy sinh năm
+        # nào?") ⇒ link trên câu **gốc** rỗng ⇒ không có bài neo ⇒ không
+        # chèn được chunk bài neo.
+        #
+        # ⇒ Link lại trên câu **đã viết lại** (đã thay đại từ bằng tên chủ
+        # thề) — giống cách arm A làm (D-169).
+        if not linked and rewritten != question:
+            linked = self.link_entities(rewritten)
+            entity_ids = [entity_id for _span, entity_id, _name in linked]
+            has_new_entity = bool(entity_ids)
+
         # 3) Phân loại ý định.
         intent: IntentResult = classify(rewritten, client=self.client)
 
@@ -308,25 +320,32 @@ class HybridAnswerer:
             document_order=is_narrative_question(rewritten),
         )
 
-        anchor_cfg = retrieval.get("anchor_filter") or {}
-        if anchor_cfg.get("enabled", False) and is_narrative_question(rewritten):
-            anchor_doc_ids = self.retriever.infer_anchor_docs(
-                [name for _span, _eid, name in linked]
+        # Phase 22 + Phase 25 — lọc chunk **ngoài bài neo** (narrative) và
+        # chèn **bài neo theo entity** vào context.
+        #
+        # ⚠️ Công bằng A vs B vs B−!
+        # ---------------------------------
+        # Áp dụng cho **cả 3 arm** (A, B, B−) — cùng module
+        # `apply_anchor_injection` + cùng tham số `configs/retrieval.yaml`
+        # ⇒ khác biệt giữa các arm chỉ còn là **KG**, không phải context.
+        #
+        # Đo được (offline): `multi_turn` `gold_doc_hit` 24/58 → **58/58**;
+        # `relational` 43/58 → 47/58; `narrative` 59/60 → 60/60.
+        results, anchor_stats = apply_anchor_injection(
+            self.retriever,
+            results,
+            [name for _span, _eid, name in linked],
+            retrieval,
+            is_narrative=is_narrative_question(rewritten),
+        )
+        if anchor_stats.get("filtered") or anchor_stats.get("injected"):
+            logger.info(
+                "Bài neo (Phase 22/25): %d chunk, %d bài neo, chèn +%d (vị trí=%s)",
+                len(results),
+                anchor_stats["anchor_docs"],
+                anchor_stats.get("injected", 0),
+                anchor_stats.get("position"),
             )
-            if anchor_doc_ids:
-                results = self.retriever.filter_anchor_docs(
-                    results,
-                    anchor_doc_ids,
-                    max_off_anchor=int(anchor_cfg.get("max_off_anchor", 2)),
-                    drop_same_topic=bool(
-                        anchor_cfg.get("drop_same_topic", True)
-                    ),
-                )
-                logger.info(
-                    "Lọc bài neo (narrative): %d chunk còn lại từ %d bài neo",
-                    len(results),
-                    len(anchor_doc_ids),
-                )
 
         # 5) Context KG.
         graph = GraphContext()

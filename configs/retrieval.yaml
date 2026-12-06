@@ -130,6 +130,16 @@ retrieval:
     # Đo được: `off_doc_text_ratio` 18,56% → **5,01%**, giữ nguyên 531/531
     # chunk bài bằng chứng.
     drop_same_topic: true
+    # Phase 25 — chen chunk bai neo (theo entity da link) vao context.
+    # Ap cho ca 3 arm (A / B / B-) de giu cong bang (D-169).
+    # Do duoc (offline): multi_turn gold_doc_hit 24/58 -> 58/58.
+    inject_anchor_chunks: true
+    # So chunk dau moi bai neo duoc chen (theo para_idx tang dan).
+    inject_anchor_chunks_limit: 3
+    # Ap cho moi intent (khong chi narrative).
+    inject_anchor_chunks_all_intents: true
+    # Vi tri chen: "head" (dau) hoac "tail" (cuoi).
+    inject_anchor_chunks_position: head
 
 generation:
   max_tokens: 900

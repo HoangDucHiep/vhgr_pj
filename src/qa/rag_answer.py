@@ -33,6 +33,7 @@ from src.common.config import REPO_ROOT, load_config, resolve_path
 from src.common.llm_client import LLMClient
 from src.common.logger import get_logger
 
+from src.qa.anchor_injection import apply_anchor_injection
 from src.qa.intent import is_narrative_question
 from src.qa.retriever import Retriever, build_context, strip_accents
 
@@ -340,6 +341,19 @@ class RagAnswerer:
                 logger.warning("Entity linking lỗi (RAG, anchor): %s", error)
                 linked = []
 
+        # Phase 25 — lượt sau của hội thoại dùng **đại từ** ("Ông ấy sinh năm
+        # nào?") ⇒ link trên câu **gốc** rỗng ⇒ không có bài neo ⇒ không
+        # chèn được chunk bài neo.
+        #
+        # ⇒ Link lại trên câu **đã viết lại** (đã thay đại từ bằng tên chủ
+        # thề) — giống hệt arm B (D-169) ⇒ vẫn công bằng A vs B.
+        if not linked and rewritten != question:
+            try:
+                linked = self.linker.link(rewritten)
+            except Exception as error:  # noqa: BLE001 - linking lỗi không chặn RAG
+                logger.warning("Entity linking lỗi (RAG, rewritten): %s", error)
+                linked = []
+
         results = self.retriever.retrieve(
             rewritten,
             top_k=top_k,
@@ -355,19 +369,32 @@ class RagAnswerer:
         # ----------------------
         # Áp dụng **giống hệt** arm B/B− (cùng `anchor_filter` trong
         # `configs/retrieval.yaml`) ⇒ khác biệt giữa các arm chỉ còn là KG.
-        anchor_cfg = retrieval.get("anchor_filter") or {}
-        if anchor_cfg.get("enabled", False) and is_narrative_question(rewritten):
-            linked_names = [name for _span, _eid, name in (linked or [])]
-            anchor_doc_ids = self.retriever.infer_anchor_docs(linked_names)
-            if anchor_doc_ids:
-                results = self.retriever.filter_anchor_docs(
-                    results,
-                    anchor_doc_ids,
-                    max_off_anchor=int(anchor_cfg.get("max_off_anchor", 2)),
-                    drop_same_topic=bool(
-                        anchor_cfg.get("drop_same_topic", True)
-                    ),
-                )
+        # Phase 22 + Phase 25 — lọc chunk **ngoài bài neo** (narrative) và
+        # chèn **bài neo theo entity** vào context.
+        #
+        # ⚠️ Công bằng A vs B vs B−!
+        # ---------------------------------
+        # Áp dụng **giống hệt** arm B/B− (cùng module
+        # `apply_anchor_injection` + cùng `anchor_filter` trong
+        # `configs/retrieval.yaml`) ⇒ khác biệt giữa các arm chỉ còn là KG.
+        #
+        # Đo được (offline): `multi_turn` `gold_doc_hit` 24/58 → **58/58**;
+        # `relational` 43/58 → 47/58; `narrative` 59/60 → 60/60.
+        results, anchor_stats = apply_anchor_injection(
+            self.retriever,
+            results,
+            [name for _span, _eid, name in (linked or [])],
+            retrieval,
+            is_narrative=is_narrative_question(rewritten),
+        )
+        if anchor_stats.get("filtered") or anchor_stats.get("injected"):
+            logger.info(
+                "Bài neo (Phase 22/25): %d chunk, %d bài neo, chèn +%d (vị trí=%s)",
+                len(results),
+                anchor_stats["anchor_docs"],
+                anchor_stats.get("injected", 0),
+                anchor_stats.get("position"),
+            )
         if not results:
             return {
                 "status": "not_in_data",

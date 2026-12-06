@@ -3324,3 +3324,57 @@ tài khoản 1 ⇒ **mất toàn bộ** provider ⇒ eval tắc hoàn toàn.
 ⇒ `ProviderConfig.api_key_envs` (danh sách key dự phòng) + logic **xoay tài
 khoản** trong `LLMClient._call_provider` khi lỗi là **quota ngày**. Cùng
 provider, cùng model ⇒ **không** đổi hệ đo.
+
+### D-174 — Chèn **bài neo theo entity** vào context (sửa tầng truy xuất)
+
+**Vấn đề (đo được ở Phase 24):** với câu hỏi dạng *"X là ai?"*, BM25 kéo về
+bài **trùng tên** — "Nguyễn Hữu Thí" → bài "Nguyễn Hữu Chỉnh", "Trùng Quang
+Đế" → bài "Quang Trung", "Nguyễn Chánh Hải" → bài "Nguyễn Phan Chánh".
+
+⇒ `multi_turn` `gold_doc_hit` chỉ **24/58 (41%)** — dù entity linking
+**đúng 100%** và bài neo **có trong corpus**.
+
+**Vì sao không sửa bằng cách bỏ token "ai"?** Đo được: bỏ token `ai` chỉ nâng
+`multi_turn` lên 29/58, còn chèn bài neo nâng lên **58/58** ⇒ phải sửa ở
+tầng **truy xuất**, không phải bằng heuristic token.
+
+**Quyết định:**
+
+1. `Retriever.anchor_chunks(anchor_doc_ids, limit=3)` — lấy **chunk đầu** của
+   mỗi bài neo, xếp theo `para_idx` tăng dần.
+   *Vì sao chunk đầu, không theo điểm BM25?* Chunk mở đầu bài chứa phần
+   giới thiệu — nơi có câu trả lời "X là ai?". Đo được: xếp theo BM25
+   **tệ hơn** (`multi_turn` 20/58 so với 40/58 theo `para_idx`).
+2. `inject_anchor_chunks()` — **thêm** chunk bài neo, **không thay** ⇒ không
+   mất chunk nào ⇒ `gold_doc_hit` không giảm ở nhóm nào.
+3. Module dùng chung `src/qa/anchor_injection.py::apply_anchor_injection()` —
+   áp cho **cả 3 arm** (A / B / B−) với **cùng** tham số
+   `configs/retrieval.yaml` ⇒ so sánh A vs B vs B− **công bằng** (khác biệt
+   chỉ còn là KG) — cùng nguyên tắc `parent_expansion` (D-122),
+   `filter_anchor_docs` (D-169).
+4. **Link lại trên câu đã viết lại** (áp cho cả A và B) — lượt 2 của hội thoại
+   hỏi bằng đại từ ("Ông ấy sinh năm nào?") ⇒ link trên câu gốc rỗng ⇒
+   không có bài neo ⇒ phải link trên câu đã thay đại từ bằng tên chủ thề.
+
+**Cấu hình chọn** (đo offline, 20 biến thể × 246 câu, 0 request LLM):
+`inject_anchor_chunks_limit = 3`, `position = head`,
+`inject_anchor_chunks_all_intents = true`, **không** bỏ token `ai`.
+
+**Kết quả offline:** `multi_turn` `gold_doc_hit` 52/58 → **58/58** ·
+`relational` 43/58 → **47/58** · `narrative` 59/60 → **60/60** ·
+`no_data` **0/30 giữ nguyên** · context phình tối đa **+22,1%**.
+
+**Bài học:** *entity linking đúng chưa đủ* — phải bảo đảm **bài neo có mặt
+trong context*. Và *metric nghiêm có thể đọc sai* — `_answer_in_context` yêu
+cầu đáp án dạng câu xuất hiện nguyên văn ⇒ cần thêm metric mềm (token-recall)
+để đo "đã có đủ điều kiện để trả lời".
+
+
+**Kết quả LLM eval (arm B):** `relational`+`multi_hop` (98) correctness **1,8776**
+· faithfulness **1,9490**; `multi_turn` (58) correctness **2,0000** ·
+faithfulness **1,9828** · `not_in_data` **0/58**.
+
+**Paired re-judge** (156 câu, cùng judge pool, thứ tự phương án hoán vị theo
+`sha1`): correctness **1,8526 → 1,9167** (**+0,0641**) · `relational`
+1,9138 → **1,9310** (+0,0172) · `multi_hop` 1,7750 → 1,7750 (0) ·
+`multi_turn` 1,8448 → **2,0000** (+0,1552) ⇒ **không hồi quy**.

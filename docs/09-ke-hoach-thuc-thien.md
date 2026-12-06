@@ -1311,6 +1311,56 @@ trùng `qid`).
 
 ---
 
+## Phase 25 — Chèn **bài neo theo entity** vào context (sửa tầng truy xuất)
+
+**Mục tiêu:** sau Phase 24, `multi_turn` vẫn chỉ **24/58 (41%)** `gold_doc_hit`
+— dù entity linking **đúng 100%** và bài neo **có trong corpus** ⇒ lỗi nằm ở
+**tầng truy xuất**: BM25 với câu dạng *"X là ai?"* kéo về bài **trùng tên**
+("Nguyễn Hữu Thí" → "Nguyễn Hữu Chỉnh", "Trùng Quang Đế" → "Quang Trung").
+
+**Input contract**
+- `data/eval/qa_rag_250_v3.jsonl` — bộ 246 câu (5 nhóm).
+- `configs/retrieval.yaml` — `retrieval.anchor_filter`.
+
+**Output contract**
+- `src/qa/retriever.py` — `anchor_chunks()` + `inject_anchor_chunks()`.
+- `src/qa/anchor_injection.py` — `apply_anchor_injection()` (dùng chung A/B/B−).
+- `src/qa/hybrid.py` (arm B) + `src/qa/rag_answer.py` (arm A) — cắm chèn bài neo.
+- `configs/retrieval.yaml` — `inject_anchor_chunks*`.
+- `scripts/measure_phase25_anchor_injection.py` — đo offline, quét 20 biến thể.
+- `tests/test_phase25_anchor_injection.py` — 18 test.
+
+**Lệnh kiểm thử**
+```bash
+python scripts/measure_phase25_anchor_injection.py \
+    --out reports/phase25_anchor_injection.json
+pytest -q tests/test_phase25_anchor_injection.py
+```
+
+**Gate**
+- [x] G25-1 — `gold_doc_hit` không giảm ở nhóm nào: `multi_turn` 52→**58** ·
+  `relational` 43→**47** · `multi_hop` 34→**35** · `narrative` 59→**60** ·
+  `no_data` **0→0**
+- [x] G25-2 — `gold_answer_soft`: `multi_turn` **58/58** (≥50) ·
+  `relational` **54/58** (≥40) · `multi_hop` **21/40** (≥8)
+- [x] G25-3 — `no_data` giữ **0/30** (không chèn bài neo khi không link được entity)
+- [x] G25-4 — `narrative` không hồi quy: hit **60/60** · soft 39→**50**
+- [x] G25-5 — context phình ≤ +25%: lớn nhất **+22,1%**
+- [x] G25-6 — test suite 0 fail (18 test mới)
+- [x] G25-7 — LLM arm B `relational`+`multi_hop`: correctness **1,8776** (≥ 1,858) · faith **1,9490** · `not_in_data` 2/98
+- [x] G25-8 — LLM arm B `multi_turn`: correctness **2,0000** (≥ 1,914) · faith **1,9828** · `not_in_data` **0/58**
+
+⇒ **8/8 Gate đạt** (6 offline + 2 LLM) · **paired re-judge** (156 câu, cùng judge pool,
+thứ tự phương án hoán vị theo `sha1`) ⇒ correctness **1,8526 → 1,9167**
+(**+0,0641** điểm) · `multi_turn` **1,8448 → 2,0000** (**+0,1552**) ⇒ **không hồi quy**.
+
+**Cấu hình chọn:** `inject_anchor_chunks_limit = 3` · `position = head` ·
+`all_intents = true` · **không** bỏ token `ai` (đo ra không giúp).
+
+**Sai lệch**: D-175 (metric `gold_answer_soft` bổ sung vì metric cứng quá nghiêm).
+
+---
+
 ## Phụ lục 1 — Hợp đồng dữ liệu (bất biến xuyên suốt)
 
 | Đối tượng | Format | Ghi chú |

@@ -1,0 +1,466 @@
+{
+  "_meta": {
+    "phase": 25,
+    "ngay": "2026-12-07",
+    "mo_ta": "Chen bai neo theo entity vao context (chunk dau bai neo theo para_idx) - ap cho ca 3 arm A/B/B- de giu cong bang.",
+    "nguon": {
+      "script_do_offline": "scripts/measure_phase25_anchor_injection.py",
+      "bao_cao_offline": "reports/phase25_anchor_injection.json",
+      "checkpoint_relational_multihop": "data/eval/eval_phase25_rel_checkpoint.jsonl",
+      "checkpoint_multi_turn": "data/eval/eval_phase25_mt_checkpoint.jsonl",
+      "bao_cao_llm": [
+        "reports/phase25_rel_2026-12-07.md",
+        "reports/phase25_mt_2026-12-07.md",
+        "reports/phase_25_report.md"
+      ]
+    },
+    "cau_hinh_duoc_chon": {
+      "limit": 3,
+      "position": "head",
+      "drop_ai": false
+    }
+  },
+  "baseline_truoc": {
+    "multi_hop": {
+      "gold_doc_hit": 34,
+      "n": 40,
+      "gold_answer_in_text": 7,
+      "gold_answer_soft": 19,
+      "avg_chunks": 11.72,
+      "avg_context_chars": 3349.0
+    },
+    "multi_turn": {
+      "gold_doc_hit": 52,
+      "n": 58,
+      "gold_answer_in_text": 30,
+      "gold_answer_soft": 39,
+      "avg_chunks": 12.45,
+      "avg_context_chars": 3333.8
+    },
+    "narrative": {
+      "gold_doc_hit": 59,
+      "n": 60,
+      "gold_answer_in_text": 25,
+      "gold_answer_soft": 39,
+      "avg_chunks": 10.87,
+      "avg_context_chars": 3821.0
+    },
+    "no_data": {
+      "gold_doc_hit": 0,
+      "n": 30,
+      "gold_answer_in_text": 0,
+      "gold_answer_soft": 20,
+      "avg_chunks": 12.13,
+      "avg_context_chars": 4378.0
+    },
+    "relational": {
+      "gold_doc_hit": 43,
+      "n": 58,
+      "gold_answer_in_text": 31,
+      "gold_answer_soft": 41,
+      "avg_chunks": 12.22,
+      "avg_context_chars": 3442.1
+    }
+  },
+  "sau_khi_chen": {
+    "multi_hop": {
+      "gold_doc_hit": 35,
+      "n": 40,
+      "gold_answer_in_text": 11,
+      "gold_answer_soft": 21,
+      "avg_chunks": 13.53,
+      "avg_context_chars": 4020.7,
+      "char_growth": 1.2005,
+      "chunk_growth": 1.1535
+    },
+    "multi_turn": {
+      "gold_doc_hit": 58,
+      "n": 58,
+      "gold_answer_in_text": 44,
+      "gold_answer_soft": 58,
+      "avg_chunks": 13.83,
+      "avg_context_chars": 3857.2,
+      "char_growth": 1.157,
+      "chunk_growth": 1.1108
+    },
+    "narrative": {
+      "gold_doc_hit": 60,
+      "n": 60,
+      "gold_answer_in_text": 28,
+      "gold_answer_soft": 50,
+      "avg_chunks": 11.55,
+      "avg_context_chars": 4456.3,
+      "char_growth": 1.1662,
+      "chunk_growth": 1.0629
+    },
+    "no_data": {
+      "gold_doc_hit": 0,
+      "n": 30,
+      "gold_answer_in_text": 0,
+      "gold_answer_soft": 20,
+      "avg_chunks": 12.13,
+      "avg_context_chars": 4378.0,
+      "char_growth": 1.0,
+      "chunk_growth": 1.0
+    },
+    "relational": {
+      "gold_doc_hit": 47,
+      "n": 58,
+      "gold_answer_in_text": 46,
+      "gold_answer_soft": 54,
+      "avg_chunks": 14.1,
+      "avg_context_chars": 4203.0,
+      "char_growth": 1.221,
+      "chunk_growth": 1.1537
+    }
+  },
+  "quet_bien_the": [
+    {
+      "limit": 1,
+      "position": "head",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 167,
+      "growth_lon_nhat": 1.0658
+    },
+    {
+      "limit": 1,
+      "position": "head",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 168,
+      "growth_lon_nhat": 1.0686
+    },
+    {
+      "limit": 1,
+      "position": "tail",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 167,
+      "growth_lon_nhat": 1.0658
+    },
+    {
+      "limit": 1,
+      "position": "tail",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 168,
+      "growth_lon_nhat": 1.0686
+    },
+    {
+      "limit": 2,
+      "position": "head",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 175,
+      "growth_lon_nhat": 1.1458
+    },
+    {
+      "limit": 2,
+      "position": "head",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 175,
+      "growth_lon_nhat": 1.1554
+    },
+    {
+      "limit": 2,
+      "position": "tail",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 175,
+      "growth_lon_nhat": 1.1458
+    },
+    {
+      "limit": 2,
+      "position": "tail",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 175,
+      "growth_lon_nhat": 1.1554
+    },
+    {
+      "limit": 3,
+      "position": "head",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 183,
+      "growth_lon_nhat": 1.221
+    },
+    {
+      "limit": 3,
+      "position": "head",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 182,
+      "growth_lon_nhat": 1.2318
+    },
+    {
+      "limit": 3,
+      "position": "tail",
+      "drop_ai": false,
+      "all_ok": true,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 183,
+      "growth_lon_nhat": 1.221
+    },
+    {
+      "limit": 3,
+      "position": "tail",
+      "drop_ai": true,
+      "all_ok": true,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 182,
+      "growth_lon_nhat": 1.2318
+    },
+    {
+      "limit": 5,
+      "position": "head",
+      "drop_ai": false,
+      "all_ok": false,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 188,
+      "growth_lon_nhat": 1.3862
+    },
+    {
+      "limit": 5,
+      "position": "head",
+      "drop_ai": true,
+      "all_ok": false,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 187,
+      "growth_lon_nhat": 1.4047
+    },
+    {
+      "limit": 5,
+      "position": "tail",
+      "drop_ai": false,
+      "all_ok": false,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 188,
+      "growth_lon_nhat": 1.3862
+    },
+    {
+      "limit": 5,
+      "position": "tail",
+      "drop_ai": true,
+      "all_ok": false,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 187,
+      "growth_lon_nhat": 1.4047
+    },
+    {
+      "limit": 8,
+      "position": "head",
+      "drop_ai": false,
+      "all_ok": false,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 193,
+      "growth_lon_nhat": 1.671
+    },
+    {
+      "limit": 8,
+      "position": "head",
+      "drop_ai": true,
+      "all_ok": false,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 191,
+      "growth_lon_nhat": 1.6743
+    },
+    {
+      "limit": 8,
+      "position": "tail",
+      "drop_ai": false,
+      "all_ok": false,
+      "gold_doc_hit_tong": 200,
+      "ans_soft_tong": 193,
+      "growth_lon_nhat": 1.6697
+    },
+    {
+      "limit": 8,
+      "position": "tail",
+      "drop_ai": true,
+      "all_ok": false,
+      "gold_doc_hit_tong": 201,
+      "ans_soft_tong": 191,
+      "growth_lon_nhat": 1.6743
+    }
+  ],
+  "gate": {
+    "G25-1_no_gold_doc_hit_regression": {
+      "ok": true,
+      "detail": {
+        "multi_hop": {
+          "before": 34,
+          "after": 35,
+          "ok": true
+        },
+        "multi_turn": {
+          "before": 52,
+          "after": 58,
+          "ok": true
+        },
+        "narrative": {
+          "before": 59,
+          "after": 60,
+          "ok": true
+        },
+        "no_data": {
+          "before": 0,
+          "after": 0,
+          "ok": true
+        },
+        "relational": {
+          "before": 43,
+          "after": 47,
+          "ok": true
+        }
+      }
+    },
+    "G25-2_gold_answer_in_text": {
+      "ok": true,
+      "detail": {
+        "multi_turn": {
+          "value_soft": 58,
+          "value_hard": 44,
+          "min": 50,
+          "ok": true
+        },
+        "relational": {
+          "value_soft": 54,
+          "value_hard": 46,
+          "min": 40,
+          "ok": true
+        },
+        "multi_hop": {
+          "value_soft": 21,
+          "value_hard": 11,
+          "min": 8,
+          "ok": true
+        }
+      }
+    },
+    "G25-3_no_data_kept_zero": {
+      "ok": true,
+      "no_data_hit": 0
+    },
+    "G25-4_narrative_no_regression": {
+      "ok": true
+    },
+    "G25-5_context_growth_le_25pct": {
+      "ok": true,
+      "worst_char_growth": 1.221,
+      "max_allowed": 0.25
+    },
+    "all_ok": true,
+    "G25-7_llm_relational_multi_hop": {
+      "ok": true,
+      "value": 1.8776,
+      "min": 1.858,
+      "faithfulness": 1.949,
+      "not_in_data": 2
+    },
+    "G25-8_llm_multi_turn": {
+      "ok": true,
+      "value": 2.0,
+      "min": 1.914,
+      "faithfulness": 1.9828,
+      "not_in_data": 0
+    }
+  },
+  "baseline_plan_phase24": {
+    "relational": {
+      "gold_doc_hit": 43,
+      "gold_answer_in_text": 30,
+      "n": 58
+    },
+    "multi_hop": {
+      "gold_doc_hit": 34,
+      "gold_answer_in_text": 5,
+      "n": 40
+    },
+    "multi_turn": {
+      "gold_doc_hit": 24,
+      "gold_answer_in_text": 17,
+      "n": 58
+    },
+    "narrative": {
+      "gold_doc_hit": 59,
+      "gold_answer_in_text": 47,
+      "n": 60
+    },
+    "no_data": {
+      "gold_doc_hit": 0,
+      "gold_answer_in_text": 0,
+      "n": 30
+    }
+  },
+  "llm_eval": {
+    "relational_multi_hop": {
+      "n": 98,
+      "correctness": 1.8776,
+      "faithfulness": 1.949,
+      "citation_precision": 0.9541,
+      "not_in_data": 2,
+      "report": "reports/phase25_rel_2026-12-07.md",
+      "checkpoint": "data/eval/eval_phase25_rel_checkpoint.jsonl"
+    },
+    "multi_turn": {
+      "n": 58,
+      "correctness": 2.0,
+      "faithfulness": 1.9828,
+      "citation_precision": 1.0,
+      "not_in_data": 0,
+      "report": "reports/phase25_mt_2026-12-07.md",
+      "checkpoint": "data/eval/eval_phase25_mt_checkpoint.jsonl"
+    }
+  },
+  "paired_rejudge": {
+    "relational": {
+      "n": 58,
+      "correctness_old": 1.9138,
+      "correctness_new": 1.931,
+      "delta": 0.0172,
+      "faithfulness_old": 1.931,
+      "faithfulness_new": 1.931
+    },
+    "multi_hop": {
+      "n": 40,
+      "correctness_old": 1.775,
+      "correctness_new": 1.775,
+      "delta": 0.0,
+      "faithfulness_old": 1.9,
+      "faithfulness_new": 1.825
+    },
+    "multi_turn": {
+      "n": 58,
+      "correctness_old": 1.8448,
+      "correctness_new": 2.0,
+      "delta": 0.1552,
+      "faithfulness_old": 1.9483,
+      "faithfulness_new": 2.0
+    },
+    "tong": {
+      "n": 156,
+      "correctness_old": 1.8526,
+      "correctness_new": 1.9167,
+      "delta": 0.0641,
+      "faithfulness_old": 1.9295,
+      "faithfulness_new": 1.9295
+    },
+    "report": [
+      "reports/phase25_paired_rejudge_rel.json",
+      "reports/phase25_paired_rejudge_mt.json"
+    ]
+  }
+}
