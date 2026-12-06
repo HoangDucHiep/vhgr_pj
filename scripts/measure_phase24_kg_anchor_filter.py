@@ -63,6 +63,7 @@ from src.qa.kg_anchor_filter import (  # noqa: E402
     _normalize,
     filter_edges_by_anchor,
     is_chain_edge,
+    question_asked_relations,
     question_asks_place,
 )
 
@@ -196,21 +197,24 @@ def _edge_size(block: dict[str, str]) -> int:
     return len(block["body"]) + len(block["evidence"]) + _EDGE_OVERHEAD
 
 
-def _priority_rank(block: dict[str, str]) -> int:
+def _priority_rank(block: dict[str, str], asked: set[str]) -> int:
     """Xếp hạng ưu tiên của 1 cạnh (khớp `fusion._sort_edges_by_priority`).
 
     Args:
         block: Block đã parse.
+        asked: Tập quan hệ mà câu hỏi **trực tiếp hỏi** (`sinh_nam`…).
 
     Returns:
-        0 = cạnh chuỗi, 1 = cạnh gia đình, 2 = cạnh khác.
+        0 = cạnh chuỗi, 1 = quan hệ câu hỏi hỏi, 2 = cạnh gia đình, 3 = khác.
     """
     if is_chain_edge(_to_edge_dict(block)):
         return 0
-    relation = strip_accents(block["relation"]).lower()
-    if any(key in relation for key in FAMILY_PRIORITY_KEYS):
+    relation = strip_accents(block["relation"]).lower().replace(" ", "_")
+    if relation in asked:
         return 1
-    return 2
+    if any(key in relation for key in FAMILY_PRIORITY_KEYS):
+        return 2
+    return 3
 
 
 def _apply_cap(
@@ -361,11 +365,14 @@ def _measure_group(
             if id(edge) in kept_ids:
                 kept_blocks.append(block)
 
-        # Ưu tiên cạnh chuỗi + quan hệ gia đình lên đầu (đáp án `multi_hop`
-        # và `relational` phải thấy trước).
+        # Ưu tiên cạnh chuỗi + quan hệ câu hỏi hỏi + quan hệ gia đình lên đầu
+        # (đáp án `multi_hop` / `relational` / "sinh năm nào" phải thấy trước).
+        asked = question_asked_relations(
+            str((question or {}).get("question") or "")
+        )
         kept_blocks = sorted(
             kept_blocks,
-            key=lambda b: _priority_rank(b),
+            key=lambda b: _priority_rank(b, asked),
         )
 
         # --- Cap ngân sách KG (Phase 24) ---

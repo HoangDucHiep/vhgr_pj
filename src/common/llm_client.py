@@ -122,6 +122,31 @@ def _error_status(error: BaseException) -> int | None:
     return None
 
 
+def _is_quota_limit_error(error: BaseException) -> bool:
+    """Kiểm tra lỗi có phải **hết quota theo tài khoản** hay không.
+
+    D-173: phân biệt "hết quota **ngày**" (RPD/TPD) với lỗi 429 tạm thời
+    (RPM) ⇒ chỉ xoay **tài khoản** khi lỗi là quota hằng ngày.
+
+    Args:
+        error: Exception từ provider.
+
+    Returns:
+        ``True`` nếu là lỗi quota ngày.
+    """
+    text = f"{type(error).__name__}: {error}".lower()
+    markers = (
+        "resourceexhausted",
+        "per day",
+        "requests per day",
+        "tokens per day",
+        "tpd",
+        "quota exceeded",
+        "quota_value",
+    )
+    return any(marker in text for marker in markers)
+
+
 def is_retryable(error: BaseException) -> bool:
     """Kiểm tra một lỗi có nên retry hay không.
 
@@ -378,6 +403,17 @@ class ProviderConfig:
     name: str
     model: str
     api_key_env: str
+    #: D-173 — danh sách **biến môi trường chứa API key** dự phòng.
+    #:
+    #: Vì sao cần?
+    #: -------------
+    #: Quota free tier của Gemini (500 RPD/model) và Groq (200.000 TPD/model)
+    #: tính **theo tài khoản**. Khi một tài khoản cạn quota, mọi request cùng
+    #: provider trả 429 ⇒ eval bị **tắc** dù còn tài khoản khác.
+    #:
+    #: ⇒ Cho phép khai nhiều key cho một provider ⇒ khi key chính trả 429
+    #: quota ⇒ **xoay** sang key tiếp theo (cùng provider, cùng model).
+    api_key_envs: tuple[str, ...] = ()
     rate_limit_per_min: int = 15
     requests_per_day: int = 500
     timeout_s: int = 60
@@ -437,6 +473,8 @@ class LLMClient:
             "fallbacks": 0,
             "errors": 0,
         }
+        #: D-173 — vị trí xoay **tài khoản** đang dùng cho mỗi provider.
+        self._key_offset: dict[str, int] = {}
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> "LLMClient":
@@ -463,6 +501,9 @@ class LLMClient:
                     name=name,
                     model=str(spec.get("model", "")),
                     api_key_env=str(spec.get("api_key_env", "")),
+                    api_key_envs=tuple(
+                        str(item) for item in (spec.get("api_key_envs") or [])
+                    ),
                     rate_limit_per_min=int(spec.get("rate_limit_per_min", 15)),
                     requests_per_day=int(spec.get("requests_per_day", 500)),
                     timeout_s=int(spec.get("timeout_s", 60)),
@@ -489,6 +530,33 @@ class LLMClient:
     # Provider adapter
     # ------------------------------------------------------------------
 
+    def _api_keys(self, provider: ProviderConfig) -> list[str]:
+        """Đọc **tất cả** API key của provider (không log giá trị).
+
+        D-173: hỗ trợ **nhiều tài khoản** cho cùng một provider (quota free
+        tier tính theo tài khoản) ⇒ khi key chính cạn quota, xoay sang key
+        dự phòng.
+
+        Args:
+            provider: Cấu hình provider.
+
+        Returns:
+            Danh sách API key (không rỗng ⇒ key chính trước).
+        """
+        names: list[str] = [provider.api_key_env]
+        names.extend(env for env in provider.api_key_envs if env not in names)
+        keys: list[str] = []
+        for name in names:
+            value = os.environ.get(name, "").strip()
+            if value and value not in keys:
+                keys.append(value)
+        # D-173: key đã biết là **hết quota** ⇒ đưa xuống cuối ⇒ lần gọi
+        # sau **không** thử key chết nữa (tiết kiệm 1 request mỗi lần gọi).
+        offset = self._key_offset.get(provider.name, 0)
+        if offset and keys:
+            keys = keys[offset:] + keys[:offset]
+        return keys
+
     def _api_key(self, provider: ProviderConfig) -> str:
         """Đọc API key từ biến môi trường (không log giá trị).
 
@@ -498,7 +566,7 @@ class LLMClient:
         Returns:
             API key (chuỗi rỗng nếu thiếu).
         """
-        return os.environ.get(provider.api_key_env, "").strip()
+        return self._api_keys(provider)[0] if self._api_keys(provider) else ""
 
     def _call_gemini(
         self,
@@ -627,48 +695,67 @@ class LLMClient:
         Raises:
             LLMError: Nếu hết retry hoặc thiếu API key.
         """
-        api_key = self._api_key(provider)
-        if not api_key:
+        api_keys = self._api_keys(provider)
+        if not api_keys:
             raise LLMError(
                 f"Thiếu API key cho provider '{provider.name}' "
                 f"(biến môi trường {provider.api_key_env} chưa được đặt)"
             )
 
         last_error: BaseException | None = None
-        for attempt in range(provider.max_retries + 1):
-            limiter = self._limiters.get(provider.name)
-            if limiter is not None:
-                limiter.acquire()
-            try:
-                if provider.name == "gemini":
-                    return self._call_gemini(
-                        provider, api_key, prompt, system, temperature,
-                        max_tokens, json_mode,
+        # D-173: xoay **nhiều tài khoản** của cùng provider — quota free tier
+        # tính **theo tài khoản** ⇒ key chính cạn 429 quota ⇒ thử key dự phòng
+        # (cùng provider, cùng model ⇒ **không** đổi hệ đo).
+        for key_index, api_key in enumerate(api_keys):
+            for attempt in range(provider.max_retries + 1):
+                limiter = self._limiters.get(provider.name)
+                if limiter is not None:
+                    limiter.acquire()
+                try:
+                    if provider.name == "gemini":
+                        return self._call_gemini(
+                            provider, api_key, prompt, system, temperature,
+                            max_tokens, json_mode,
+                        )
+                    if provider.name == "groq":
+                        return self._call_groq(
+                            provider, api_key, prompt, system, temperature,
+                            max_tokens, json_mode,
+                        )
+                    raise LLMError(
+                        f"Provider chưa được hỗ trợ: {provider.name!r}"
                     )
-                if provider.name == "groq":
-                    return self._call_groq(
-                        provider, api_key, prompt, system, temperature,
-                        max_tokens, json_mode,
+                except LLMError:
+                    raise
+                except Exception as error:  # noqa: BLE001 - bọc lỗi SDK bất kỳ
+                    last_error = error
+                    # Lỗi **quota** ⇒ **xoay key** ngay (không chờ retry cùng
+                    # key ⇒ tài khoản đó hết quota cả ngày).
+                    if _is_quota_limit_error(error) and key_index + 1 < len(api_keys):
+                        logger.warning(
+                            "Provider %s hết quota tài khoản #%d — xoay sang "
+                            "tài khoản tiếp theo",
+                            provider.name,
+                            key_index + 1,
+                        )
+                        self._key_offset[provider.name] = (
+                            self._key_offset.get(provider.name, 0) + key_index + 1
+                        ) % len(api_keys)
+                        break
+                    if attempt >= provider.max_retries or not is_retryable(error):
+                        break
+                    self.stats["retries"] += 1
+                    delay = provider.backoff_base_s * (2**attempt)
+                    logger.warning(
+                        "Provider %s lỗi (%s: %s) — retry %d/%d sau %.1fs",
+                        provider.name,
+                        type(error).__name__,
+                        _error_status(error) or "n/a",
+                        attempt + 1,
+                        provider.max_retries,
+                        delay,
                     )
-                raise LLMError(f"Provider chưa được hỗ trợ: {provider.name!r}")
-            except LLMError:
-                raise
-            except Exception as error:  # noqa: BLE001 - bọc lỗi SDK bất kỳ
-                last_error = error
-                if attempt >= provider.max_retries or not is_retryable(error):
-                    break
-                self.stats["retries"] += 1
-                delay = provider.backoff_base_s * (2**attempt)
-                logger.warning(
-                    "Provider %s lỗi (%s: %s) — retry %d/%d sau %.1fs",
-                    provider.name,
-                    type(error).__name__,
-                    _error_status(error) or "n/a",
-                    attempt + 1,
-                    provider.max_retries,
-                    delay,
-                )
-                time.sleep(delay)
+                    time.sleep(delay)
 
         raise LLMError(
             f"Provider '{provider.name}' thất bại sau "

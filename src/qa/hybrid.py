@@ -339,6 +339,7 @@ class HybridAnswerer:
             text_results=results,
             graph=graph,
             char_budget=int(retrieval.get("context_char_budget", 12000)),
+            question=rewritten,
         )
 
         if fused.is_empty():

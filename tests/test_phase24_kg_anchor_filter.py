@@ -25,10 +25,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.qa.fusion import _sort_edges_by_priority
 from src.qa.kg_anchor_filter import (
     MIN_ANCHOR_NAME_LEN,
     filter_edges_by_anchor,
     is_chain_edge,
+    question_asked_relations,
     question_asks_place,
 )
 
@@ -320,3 +322,62 @@ def test_drop_place_does_not_break_fallback() -> None:
     )
     assert stats["fallback_all"] is True
     assert len(kept) == 1
+
+
+# ---------------------------------------------------------------------------
+# Ưu tiên cạnh theo câu hỏi (Phase 24 — sửa lỗi cắt oan cạnh đáp án)
+# ---------------------------------------------------------------------------
+
+
+def test_question_asked_relations_detects_year_questions() -> None:
+    """Câu hỏi "sinh/mất năm nào" phải nhận diện đúng quan hệ."""
+    assert question_asked_relations("Trịnh Doanh mất năm nào?") == {"mat_nam"}
+    assert question_asked_relations("Maria Walpole sinh năm nào?") == {"sinh_nam"}
+    assert question_asked_relations("Ông ấy sinh năm nào?") == {"sinh_nam"}
+
+
+def test_question_asked_relations_detects_place_questions() -> None:
+    """Câu hỏi "sinh tại đâu / mất tại đâu" phải nhận diện quan hệ nơi."""
+    assert question_asked_relations("Ngô Thì Đạo sinh tại đâu?") == {"sinh_tai"}
+    assert question_asked_relations("Hoàng Tá Thốn mất tại đâu?") == {"mat_tai"}
+
+
+def test_question_asked_relations_empty_for_family_questions() -> None:
+    """Câu hỏi quan hệ gia đình không nhận diện quan hệ năm/nơi."""
+    assert question_asked_relations("Ai là cha của Mai Ngọc Đỉnh?") == set()
+
+
+def test_priority_sort_puts_asked_relation_first() -> None:
+    """Cạnh mà câu hỏi hỏi phải nằm **trước** cạnh gia đình.
+
+    Vì sao?
+    -------
+    `fuse()` giữ cạnh theo thứ tự cho tới khi hết ngân sách ⇒ cạnh đáp án
+    phải lên đầu, nếu không nó bị cắt oan (đo được ở `q0039`).
+    """
+    edges = [
+        _edge("Trịnh Cương", "Trịnh Doanh", "cha_cua"),
+        _edge("Trịnh Doanh", "1767", "mat_nam"),
+    ]
+    ordered = _sort_edges_by_priority(edges, question="Trịnh Doanh mất năm nào?")
+    assert ordered[0]["relation"] == "mat_nam"
+
+
+def test_priority_sort_keeps_chain_first() -> None:
+    """Cạnh chuỗi luôn ưu tiên cao nhất."""
+    edges = [
+        _edge("Trịnh Doanh", "1767", "mat_nam"),
+        _edge("Trịnh Cương", "Trịnh Doanh", "cha_cua_hop"),
+    ]
+    ordered = _sort_edges_by_priority(edges, question="Trịnh Doanh mất năm nào?")
+    assert ordered[0]["relation"] == "cha_cua_hop"
+
+
+def test_priority_sort_without_question_keeps_family_before_others() -> None:
+    """Không có câu hỏi ⇒ thứ tự cũ (gia đình trước cạnh khác)."""
+    edges = [
+        _edge("A", "B", "sinh_nam"),
+        _edge("C", "D", "cha_cua"),
+    ]
+    ordered = _sort_edges_by_priority(edges)
+    assert ordered[0]["relation"] == "cha_cua"

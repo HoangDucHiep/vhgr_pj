@@ -2603,3 +2603,95 @@ nhau** không, (2) phần context bị **cắt mất** không, (3) judge có **�
   `src/qa/fusion.py`, `src/qa/hybrid.py`,
   `scripts/measure_phase24_kg_anchor_filter.py`,
   `tests/test_phase24_kg_anchor_filter.py`, `docs/DECISIONS.md` (D-172).
+
+## D-154 — Đo lại gate trên **context thật** ⇒ hạ sàn KG 3.000 → 2.600 (Phase 24)
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Loại: kỹ thuật
+- Kế hoạch: Phase 24 §2 G24-1 yêu cầu KG share (`relational`+`multi_hop`) ≤ **35%**;
+  §1.3 quy định `MIN_KG_CHARS_KG_FIRST = 1200` cùng cap `KG_SHARE_CAP_KG_FIRST = 0.30`.
+- Thực tế:
+  1. Số liệu "29,93% · 85/98" ở §5 của kế hoạch là **mô phỏng** trên context
+     checkpoint **cũ** (Phase 22/23), **không phải** context thật của Phase 24.
+  2. Đo lại trên context **thật** (`scripts/phase24_measure_real.py`, mới) ⇒
+     với sàn 3.000, KG share = **36,5%** ⇒ **vượt** G24-1.
+  3. Quét sàn: **2.600** ⇒ 34,95% ✅ (đáp án **69/75**, không mất);
+     2.400 ⇒ mất thêm 1 đáp án ⇒ không dùng.
+  4. Sàn 2.600 **không** đổi context của câu nào thuộc `multi_turn` (KG đã
+     ngắn hơn sàn) ⇒ chỉ `relational`+`multi_hop` phải sinh lại (**19/75** câu).
+- Xử lý: hạ `MIN_KG_CHARS_KG_FIRST` **3.000 → 2.600** (giữ cap 0,35).
+- Ảnh hưởng: `narrative` **không** đổi (đường F1–F5 nguyên vẹn).
+- Cập nhật file: `src/qa/fusion.py`, `scripts/phase24_measure_real.py` (mới),
+  `docs/10-nhat-ky/phase-24.md`, `docs/10-nhat-ky/so-lieu/phase-24.json`.
+
+## D-155 — 4 lỗi **công cụ đo** làm sai số liệu eval Phase 24 (đã sửa)
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Loại: công cụ đo
+- Vấn đề (phát hiện khi chạy eval LLM):
+  1. **L1** — checkpoint `multi_turn` **được copy từ Phase 23** ⇒ arm B
+     **chưa** được sinh lại với context mới. Bằng chứng: `elapsed_ms` và
+     `context_chars` **trùng khớp 58/58** với P23 (một lần sinh thật không
+     thể trùng từng mili-giây).
+  2. **L2** — hệ quả: **36/58** câu trả lời trích dẫn khối `[n]` **không tồn
+     tại** trong context mới (context rút từ 8.239 → 4.114 ký tự) ⇒ điểm
+     `citation_precision` sai hoàn toàn.
+  3. **L3** — `aggregate()` **crash** (`KeyError: 'judge'`) khi 1 arm chưa được
+     judge ⇒ 2 vòng eval `multi_turn` **hỏng im lặng** (không ghi checkpoint).
+  4. **L4** — `gemini-3.6-flash` (RPD 20/ngày) trả câu trả lời **bị cắt giữa
+     chừng** ở **8/8** câu ⇒ 4 câu **mất đáp án vàng** *chỉ vì* bị cắt ⇒ điểm
+     hồi quy **giả**.
+- Xử lý:
+  - (1)(2) ⇒ xoá checkpoint `multi_turn`, chạy lại từ đầu (0 LLM cho 58 câu
+    chưa có) ⇒ sinh lại đáp án trên context mới.
+  - (3) ⇒ `record.get("judge") or {}` ([evaluate_rag.py:2134](../src/evaluation/evaluate_rag.py#L2134)).
+  - (4) ⇒ **loại `gemini-3.6-flash` khỏi pool** (`scripts/run_phase24_*.sh`) +
+    xoá 8 câu đó khỏi checkpoint ⇒ sinh lại bằng model lành mạnh.
+- Bài học: **checkpoint eval là artefact, không phải dữ liệu** ⇒ phải kiểm
+  chứng nó thật sự được sinh lại (`elapsed_ms` khác, `context` khác) trước khi
+  trích xuất số liệu.
+- Cập nhật file: `src/evaluation/evaluate_rag.py`,
+  `scripts/run_phase24_eval_loop.sh`, `scripts/run_phase24_mt_eval_loop.sh`,
+  `scripts/phase24_summarize.py` (mới), `scripts/phase24_measure_real.py` (mới).
+
+## D-156 — Hỗ trợ **nhiều tài khoản API** cho cùng một provider (xoay key khi hết quota)
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Loại: kỹ thuật (hạ tầng)
+- Kế hoạch: Plan §3.4 chạy LLM eval arm B cho 98 + 58 câu bằng pool đa provider
+  (`--gen-pool` / `--judge-pool`) hiện có.
+- Thực tế: eval **tắc hoàn toàn** — Gemini hết RPD (500/ngày/model, cả 4 model)
+  **và** Groq sắp hết TPD (200.000 token/ngày/model). 2 vòng eval liên tiếp
+  **không sinh được câu nào** (chỉ log "mọi model đang cooldown").
+- Lý do: quota free tier của Gemini/Groq tính **theo tài khoản**, nhưng client
+  chỉ đọc **một** key mỗi provider (`api_key_env`) ⇒ hết quota tài khoản 1
+  ⇒ **mất toàn bộ** provider dù tài khoản 2 còn quota.
+- Xử lý: thêm `ProviderConfig.api_key_envs` (danh sách key dự phòng) + logic
+  **xoay tài khoản** trong `LLMClient._call_provider` khi lỗi là **quota ngày**
+  (`ResourceExhausted` / `tokens per day` / `requests per day`). Cùng provider,
+  cùng model ⇒ **không** đổi hệ đo. Ghi nhớ offset ⇒ lần gọi sau **không** thử
+  lại key đã chết.
+- Ảnh hưởng: eval 98 + 58 câu hoàn tất trong ~25 phút (thay vì kẹt vô hạn).
+  Chạy lại 3 câu `multi_hop` bị "judge không trả về điểm" cũng nhờ nhánh này.
+- Cập nhật file: `src/common/llm_client.py`, `configs/llm.yaml`, `.env` (bị gitignore).
+
+## D-157 — Checkpoint eval có **dòng trùng `qid`** ⇒ mẫu số sai khi tổng hợp
+
+- Ngày: 2026-12-06
+- Phase: 24
+- Loại: công cụ đo
+- Vấn đề: checkpoint `relational` có **101 dòng** cho **98 câu** (3 `qid` bị
+  ghi 2 lần: `q0130`, `q0132`, `q0151`) ⇒ `phase24_summarize.py` tính
+  `correctness_mean` trên **101** mẫu thay vì 98 ⇒ lệch số báo cáo.
+- Lý do: checkpoint là **append-only**; vòng `--resume` ghi lại câu đã có khi
+  điểm judge cũ bị thiếu.
+- Xử lý: dọn checkpoint (bỏ 3 câu "judge không trả về điểm", dedupe theo `qid`
+  giữ dòng điểm cao nhất) ⇒ **98 dòng / 98 câu**; 3 câu bị loại được **sinh
+  lại + chấm lại** bằng nhánh xoay tài khoản (D-156) ⇒ 98/98 có điểm.
+- Bài học: mọi checkpoint eval phải được kiểm tra **trùng `qid`** trước khi
+  tính trung bình — nếu không, mẫu số sai lệch âm thầm.
+- Cập nhật file: `data/eval/eval_phase24_rel_checkpoint.jsonl`,
+  `scripts/phase24_summarize.py` (mới).

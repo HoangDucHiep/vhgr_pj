@@ -3230,10 +3230,30 @@ khi câu hỏi không hỏi tới, và **chỉ khi** câu hỏi hỏi "sinh tạ
 - `KG_SHARE_CAP_KG_FIRST = 0.35` — cap theo **văn bản thực dùng** (giống
   `narrative`), vì `KG_FIRST_BUDGET_RATIO` (0,40) tính trên `char_budget`
   (12.000) trong khi văn bản thực dùng ít hơn nhiều ⇒ tỉ lệ thực tế tới 57–59%.
-- `MIN_KG_CHARS_KG_FIRST = 3000` — sàn để câu có văn bản ngắn không mất hết KG.
+- `MIN_KG_CHARS_KG_FIRST = 2600` — sàn để câu có văn bản ngắn không mất hết KG
+  (đo trên context thật: 3.000 cho share 36,5% ⇒ **vượt** G24-1 ≤ 35%).
 - `_sort_edges_by_priority()` — `fuse()` giữ cạnh **theo thứ tự** ⇒ phải đưa
-  cạnh **quan trọng** lên đầu: (1) cạnh chuỗi, (2) cạnh **quan hệ gia đình**
-  (`FAMILY_CONTEXT_RELATIONS`), (3) cạnh còn lại.
+  cạnh **quan trọng** lên đầu: (1) cạnh chuỗi, (2) cạnh **quan hệ mà câu hỏi
+  hỏi trực tiếp** (`sinh_nam`, `mat_nam`, `sinh_tai`, `mat_tai`), (3) cạnh
+  **quan hệ gia đình** (`FAMILY_CONTEXT_RELATIONS`), (4) cạnh còn lại.
+
+### Bổ sung (06/12/2026) — thứ tự ưu tiên phải **phụ thuộc câu hỏi**
+
+Đo được (offline, pipeline thật): câu **"Trịnh Doanh mất năm nào?"** bị LLM
+trả *"Không có trong dữ liệu."* (judge 0/2), trong khi Phase 22 trả đúng
+*"mất năm 1767"* (judge 2/2).
+
+**Nguyên nhân:** cạnh `Trịnh Doanh — mất năm → 1767` **có trong KG** nhưng
+bị **budget cap cắt** vì các cạnh quan hệ gia đình (`vợ của`, `anh em`,
+`con của`…) chiếm ngân sách trước ⇒ cạnh đáp án **đứng sau** ⇒ không bao
+giờ tới LLM.
+
+⇒ Bổ sung `question_asked_relations()` (`src/qa/kg_anchor_filter.py`) + truyền
+`question` vào `fuse()` ⇒ cạnh mà câu hỏi **hỏi trực tiếp** được ưu tiên
+**trên** cạnh gia đình.
+
+> **Bài học chung:** *cap ngân sách + thứ tự ưu tiên tĩnh* ⇒ cắt oan cạnh
+> đáp án. Thứ tự ưu tiên phải **phụ thuộc câu hỏi**.
 
 ### Kết quả đo offline (0 request LLM)
 
@@ -3253,3 +3273,54 @@ khi câu hỏi không hỏi tới, và **chỉ khi** câu hỏi hỏi "sinh tạ
   `src/qa/hybrid.py` (cắm lọc vào `_build_graph`), `src/qa/fusion.py`
   (cap + sắp cạnh), `scripts/measure_phase24_kg_anchor_filter.py` (mới),
   `tests/test_phase24_kg_anchor_filter.py` (mới, 22 test).
+
+### Bổ sung (06/12/2026) — sàn KG **3.000 → 2.600** (đo trên context **thật**)
+
+Script `scripts/phase24_kg_anchor_filter.py` **mô phỏng** thuật toán lọc trên
+context của checkpoint **cũ** (P22/P23) ⇒ số liệu "29,93%" **không** phản ánh
+context thật của Phase 24 (sau khi sắp cạnh theo ưu tiên ⇒ KG dài hơn).
+
+Đo lại bằng `scripts/phase24_measure_real.py` trên context **đã sinh**:
+
+| Sàn KG | KG share (`relational`+`multi_hop`) | cạnh/câu | đáp án |
+|---|---|---|---|
+| 3.000 | **36,5%** ❌ (vượt G24-1 ≤ 35%) | 7,71 | 69/75 |
+| **2.600** | **34,95%** ✅ | 7,23 | **69/75** (không mất) |
+| 2.400 | 33,6% ✅ | 6,93 | 68/75 ❌ (mất `q0050`) |
+
+⇒ `MIN_KG_CHARS_KG_FIRST = 2600`.
+
+### Kết quả LLM (arm B) + paired re-judge
+
+| Nhóm | n | correctness | faithfulness | `not_in_data` | Gate |
+|---|---|---|---|---|---|
+| `relational`+`multi_hop` | 98 | **1,8673** | **1,9490** | 2/98 | G24-6 ✅ |
+| `multi_turn` | 58 | **1,9310** | **1,9483** | **0/58** | G24-7 ✅ |
+
+Điểm **thô** của `relational`+`multi_hop` giảm 0,0817 so với baseline P22 — nhưng
+**không** phải hồi quy của bộ lọc: **judge pool khác** (P22 Gemini flash-lite
+· P24 Groq) ⇒ biến động judge. Bằng chứng quyết định là **paired re-judge**
+(cùng judge, cùng lệnh, thứ tự phương án hoán vị theo `sha1(qid)`):
+
+| Nhóm | n | OLD | NEW | Δ |
+|---|---|---|---|---|
+| `relational` | 58 | 1,8621 | **1,9655** | **+0,1034** |
+| `multi_hop` | 40 | 1,7750 | **1,8000** | **+0,0250** |
+| `multi_turn` | 58 | **1,9310** | 1,9138 | −0,0172 |
+| **Tổng** | **156** | 1,8584 | **1,8997** | **+0,0413** |
+
+⇒ **Bộ lọc anchor không gây hồi quy**; ở `relational` còn **cải thiện rõ**.
+
+> **Bài học chung:** *điểm thô của 2 lần eval khác judge pool là không so
+> sánh được* ⇒ luôn **paired re-judge** khi muốn quy kết "thay đổi có tốt hơn
+> không".
+
+### D-173 — Xoay **tài khoản API** khi hết quota (hạ tầng)
+
+Quota free tier của Gemini (500 RPD/model) và Groq (200.000 TPD/model) tính
+**theo tài khoản**, nhưng client chỉ đọc **một** key mỗi provider ⇒ hết quota
+tài khoản 1 ⇒ **mất toàn bộ** provider ⇒ eval tắc hoàn toàn.
+
+⇒ `ProviderConfig.api_key_envs` (danh sách key dự phòng) + logic **xoay tài
+khoản** trong `LLMClient._call_provider` khi lỗi là **quota ngày**. Cùng
+provider, cùng model ⇒ **không** đổi hệ đo.

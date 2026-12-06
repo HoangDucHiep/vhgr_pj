@@ -30,6 +30,9 @@ providers:
     adapter: google_generativeai
     model: gemini-3.5-flash-lite
     api_key_env: GEMINI_API_KEY
+    # D-173: tài khoản Gemini **thứ 2** (quota tính theo tài khoản) ⇒ khi
+    # tài khoản chính cạn RPD ⇒ xoay sang tài khoản này (cùng model).
+    api_key_envs: [GEMINI_API_KEY2]
     base_url: "https://generativelanguage.googleapis.com/v1beta"
     rate_limit_per_min: 15
     requests_per_day: 500
@@ -41,6 +44,8 @@ providers:
     adapter: openai_compatible
     model: openai/gpt-oss-120b
     api_key_env: GROQ_API_KEY
+    # D-173: tài khoản Groq **thứ 2** (TPD tính theo tài khoản).
+    api_key_envs: [GROQ_API_KEY2]
     base_url: "https://api.groq.com/openai/v1"
     rate_limit_per_min: 30
     requests_per_day: 1000

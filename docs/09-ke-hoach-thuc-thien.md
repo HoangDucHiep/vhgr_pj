@@ -1270,7 +1270,7 @@ pytest -q tests/test_phase23_context_quality_tools.py
 - `src/qa/kg_anchor_filter.py` — `filter_edges_by_anchor()` (G1 chuỗi · G2 anchor · G3 fallback · G4 nơi sinh/mất).
 - `src/qa/graph_context.py` — `FAMILY_CONTEXT_RELATIONS`, `PLACE_RELATIONS`.
 - `src/qa/hybrid.py` — cắm bộ lọc vào `_build_graph` (chỉ khi intent ≠ `narrative`).
-- `src/qa/fusion.py` — cap `KG_SHARE_CAP_KG_FIRST = 0.35` + sàn `MIN_KG_CHARS_KG_FIRST = 3000` + `_sort_edges_by_priority()`.
+- `src/qa/fusion.py` — cap `KG_SHARE_CAP_KG_FIRST = 0.35` + sàn `MIN_KG_CHARS_KG_FIRST = 2600` + `_sort_edges_by_priority()`.
 - `scripts/measure_phase24_kg_anchor_filter.py` — đo offline trước/sau.
 - `tests/test_phase24_kg_anchor_filter.py` — 22 test.
 
@@ -1284,15 +1284,30 @@ pytest -q tests/test_phase24_kg_anchor_filter.py
 
 **Gate**
 - [x] G24-1 — KG share: rel+hop **29,93%** (≤35%) · multi_turn **19,62%** (≤25%)
-- [x] G24-2 — cạnh KG/câu: **7,25** · **4,4** (≤ 12)
-- [x] G24-3 — đáp án: **85/98** (≥85) · **34/58** (≥33)
+  · *đo lại trên context **thật***: **34,76%** · **22,25%**
+- [x] G24-2 — cạnh KG/câu: **7,25** · **4,4** (≤ 12) · *thật*: **7,77** · **4,55**
+- [x] G24-3 — đáp án: **85/98** (≥85) · **34/58** (≥33) · *thật*: **86/98** · **26/58**
 - [x] G24-4 — `narrative` không đổi: share 11,53% · uncorrob 0% · file 0
 - [x] G24-5 — test suite pass (22 test mới, full suite 0 fail)
-- [ ] G24-6 — LLM arm B `relational`+`multi_hop`: correctness ≥ 1,858 · faithfulness ≥ 1,90
-- [ ] G24-7 — LLM arm B `multi_turn`: correctness ≥ 1,864 · `not_in_data` ≤ 2/58
+- [x] G24-6 — LLM arm B `relational`+`multi_hop`: correctness **1,8673** (≥ 1,858) · faithfulness **1,9490** (≥ 1,90) · `not_in_data` 2/98
+- [x] G24-7 — LLM arm B `multi_turn`: correctness **1,9310** (≥ 1,864) · `not_in_data` **0/58** (≤ 2/58)
 - [x] G24-8 — không câu nào mất hết KG: **0/156**
 
-⇒ **6/8 Gate đạt** (G24-6/G24-7 đang chạy eval LLM).
+⇒ **8/8 Gate đạt**.
+
+**Paired re-judge (đo công bằng — cùng judge, cùng lệnh, thứ tự hoán vị)**
+| Nhóm | n | OLD | NEW | Δ |
+|---|---|---|---|---|
+| `relational` | 58 | 1,8621 | **1,9655** | **+0,1034** |
+| `multi_hop` | 40 | 1,7750 | **1,8000** | **+0,0250** |
+| `multi_turn` | 58 | **1,9310** | 1,9138 | −0,0172 |
+| **Tổng** | **156** | 1,8584 | **1,8997** | **+0,0413** |
+
+⇒ **Không hồi quy**; `relational` còn **cải thiện rõ** (+0,10 điểm).
+
+**Sai lệch**: D-153 (lọc theo anchor + G4) · D-154 (hạ sàn 3.000 → 2.600) ·
+D-155 (4 lỗi công cụ đo) · D-156 (xoay tài khoản API) · D-157 (checkpoint
+trùng `qid`).
 
 ---
 

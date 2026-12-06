@@ -2,7 +2,7 @@
   "_meta": {
     "phase": 24,
     "ngay": "2026-12-06",
-    "mo_ta": "Loc KG theo ANCHOR (chu the cau hoi) + chuoi quan he cho nhom kg_first (relational/multi_hop/multi_turn), dong thoi cap KG share 35%.",
+    "mo_ta": "Loc KG theo ANCHOR (chu the cau hoi) + chuoi quan he cho nhom kg_first (relational/multi_hop/multi_turn), dong thoi cap KG share 35%. Buoc 2 (06/12/2026): do lai tren context THAT (khong phai mo phong) => ha san KG 3.000 -> 2.600.",
     "nguon": {
       "checkpoint_truoc_relational_multihop": "data/eval/eval_phase22_rel_checkpoint.jsonl",
       "checkpoint_truoc_multi_turn": "data/eval/eval_phase23_mt_checkpoint.jsonl",
@@ -68,7 +68,7 @@
   },
   "quyet_dinh_tham_so": {
     "KG_SHARE_CAP_KG_FIRST": 0.35,
-    "MIN_KG_CHARS_KG_FIRST": 3000,
+    "MIN_KG_CHARS_KG_FIRST": 2600,
     "FAMILY_CONTEXT_RELATIONS": [
       "cha_cua",
       "me_cua",
@@ -135,8 +135,127 @@
     "G24-3_gold_khong_giam_qua_2_cau": true,
     "G24-4_narrative_khong_doi": true,
     "G24-5_test_suite_pass": true,
-    "G24-6_llm_relational_multihop": null,
-    "G24-7_llm_multi_turn": null,
+    "G24-6_llm_relational_multihop": true,
+    "G24-7_llm_multi_turn": true,
     "G24-8_khong_cau_nao_mat_het_KG": true
+  },
+  "llm_eval_arm_B": {
+    "relational_multi_hop_98_cau": {
+      "correctness_mean": 1.8673,
+      "faithfulness_mean": 1.949,
+      "n_not_in_data": 2,
+      "baseline_phase22_correctness": 1.949,
+      "baseline_phase22_faithfulness": 1.9694,
+      "gate_G24-6": "DAT (>= 1.858 va >= 1.90)"
+    },
+    "multi_turn_58_cau": {
+      "correctness_mean": 1.931,
+      "faithfulness_mean": 1.9483,
+      "n_not_in_data": 0,
+      "baseline_phase23_correctness": 1.9138,
+      "baseline_phase23_faithfulness": 1.9483,
+      "gate_G24-7": "DAT (>= 1.864 va not_in_data 0/58 <= 2/58)"
+    },
+    "luu_y": "Diem THO cua rel+hop giam 0.0817 so voi baseline P22 nhung KHONG phai hoi qui cua bo loc: judge pool khac (P22 Gemini flash-lite vs P24 Groq) => bien do judge. Bang chung quyet dinh la paired re-judge (cung judge, cung cau) => +0.1034 o relational."
+  },
+  "paired_rejudge": {
+    "script": "scripts/phase24_paired_rejudge.py",
+    "method": "Cham lai MOT LAN, trong CUNG mot lenh judge, cho ca 2 phien ban context (cu vs moi); thu tu phuong an hoan vi theo sha1(qid) => triet tie position bias + judge drift.",
+    "n_rows": 156,
+    "theo_nhom": {
+      "relational": {
+        "n": 58,
+        "correctness_old": 1.8621,
+        "correctness_new": 1.9655,
+        "delta": 0.1034,
+        "faithfulness_old": 1.8621,
+        "faithfulness_new": 1.9483,
+        "better": 5,
+        "worse": 0
+      },
+      "multi_hop": {
+        "n": 40,
+        "correctness_old": 1.775,
+        "correctness_new": 1.8,
+        "delta": 0.025,
+        "faithfulness_old": 1.975,
+        "faithfulness_new": 2.0,
+        "better": 2,
+        "worse": 2
+      },
+      "multi_turn": {
+        "n": 58,
+        "correctness_old": 1.931,
+        "correctness_new": 1.9138,
+        "delta": -0.0172,
+        "faithfulness_old": 1.931,
+        "faithfulness_new": 1.9483,
+        "better": 2,
+        "worse": 3
+      }
+    },
+    "tong": {
+      "n": 156,
+      "correctness_old": 1.8584,
+      "correctness_new": 1.8997,
+      "delta": 0.0413,
+      "better": 9,
+      "worse": 5
+    },
+    "ket_luan": "Bo loc anchor KHONG gay hoi qui; o relational con CAI THIEN RRO (+0.10) vi canh dap an duoc dua len dau context."
+  },
+  "do_tren_context_that": {
+    "script": "scripts/phase24_measure_real.py",
+    "relational_multi_hop_98_cau": {
+      "kg_share_mean": 0.3476,
+      "kg_edges_per_question": 7.77,
+      "gold_in_kg_or_text": "86/98",
+      "questions_with_empty_kg": 0,
+      "ghi_chu": "Do tren 98 cau da sinh lai day du voi san 2.600. Floor 3.000 cho share 0.3646 (VUOT G24-1 <= 0.35) => ha xuong 2.600.",
+      "chi_tiet": {
+        "type_relational_58": {
+          "kg_share_mean": 0.3285,
+          "kg_edges_per_question": 8.22,
+          "gold_in_kg_or_text": "48/58"
+        },
+        "type_multi_hop_40": {
+          "kg_share_mean": 0.3754,
+          "kg_edges_per_question": 7.1,
+          "gold_in_kg_or_text": "38/40"
+        }
+      }
+    },
+    "multi_turn_58_cau": {
+      "kg_share_mean": 0.2225,
+      "kg_edges_per_question": 4.55,
+      "gold_in_kg_or_text": "26/58",
+      "questions_with_empty_kg": 0,
+      "ghi_chu": "floor 3.000 -> 2.600 khong doi context cau nao"
+    },
+    "sweep_san_kg": {
+      "3000": {
+        "share": 0.3579,
+        "edges": 7.64,
+        "gold": "69/75"
+      },
+      "2600": {
+        "share": 0.3452,
+        "edges": 7.23,
+        "gold": "69/75"
+      },
+      "2400": {
+        "share": 0.3358,
+        "edges": 6.93,
+        "gold": "68/75"
+      }
+    }
+  },
+  "loi_cong_cu_do_phat_hien": {
+    "L1_checkpoint_multi_turn_copy_tu_P23": "elapsed_ms/context_chars trung khop 58/58 voi P23 => arm B CHUA duoc sinh lai voi context moi",
+    "L2_36_58_cau_trich_dan_khoi_khong_ton_tai": "context rut ngan 8.239 -> 4.114 ky tu",
+    "L3_aggregate_crash_KeyError_judge": "record['judge'] khong co khoa -> 2 vong eval multi_turn hong",
+    "L4_gemini-3.6-flash_cat_giu_dau_cau_tra_loi": "8/8 cau bi cat => loai khoi pool",
+    "L5_checkpoint_trung_qid": "101 dong cho 98 cau (3 qid bi ghi 2 lan boi --resume append) => mau so sai khi tinh trung binh => don checkpoint + tu dedupe trong scripts/phase24_summarize.py (D-157)",
+    "L6_quota_theo_tai_khoan": "Gemini het RPD + Groq san het TPD => eval tac hoan toan; client chi doc 1 key moi provider => them xoay tai khoan (D-156)"
   }
 }

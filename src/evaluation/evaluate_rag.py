@@ -2131,7 +2131,9 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
         Returns:
             ``True`` nếu judge không trả về điểm.
         """
-        return "không trả về điểm" in str(record["judge"].get("reason", ""))
+        return "không trả về điểm" in str(
+            (record.get("judge") or {}).get("reason", "")
+        )
 
     n_judge_missing = sum(1 for r in valid if _judge_missing(r))
     scored = [r for r in valid if not _judge_missing(r)]

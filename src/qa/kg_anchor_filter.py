@@ -110,6 +110,55 @@ PLACE_RELATION_LABELS: frozenset[str] = frozenset({
     "dong doi tai",
 })
 
+#: Quan hệ **năm sinh / năm mất** (giữ kèm — nhóm `kg_first` hỏi nhiều).
+YEAR_RELATIONS: frozenset[str] = frozenset({
+    "sinh_nam",
+    "mat_nam",
+})
+
+#: Từ khoá (đã bỏ dấu) → quan hệ KG mà câu hỏi **trực tiếp hỏi**.
+#:
+#: Vì sao cần?
+#: -------------
+#: `fuse()` giữ cạnh **theo thứ tự** cho tới khi hết ngân sách ký tự ⇒
+#: cạnh nằm sau bị cắt oan. Thứ tự ưu tiên phải **biết câu hỏi hỏi gì**,
+#: nếu không thì câu "Trịnh Doanh mất năm nào?" bị cắt mất cạnh
+#: `mất năm → 1767` (vì các cạnh gia đình chiếm trước ngân sách) ⇒ LLM
+#: trả "Không có trong dữ liệu." ⇒ đo được ở `q0039`.
+QUESTION_RELATION_HINTS: tuple[tuple[str, str], ...] = (
+    ("sinh nam nao", "sinh_nam"),
+    ("sinh nam", "sinh_nam"),
+    ("mat nam nao", "mat_nam"),
+    ("mat nam", "mat_nam"),
+    ("sinh tai dau", "sinh_tai"),
+    ("sinh o dau", "sinh_tai"),
+    ("mat tai dau", "mat_tai"),
+    ("mat o dau", "mat_tai"),
+)
+
+
+def question_asked_relations(question: str) -> set[str]:
+    """Trả về các quan hệ KG mà câu hỏi **trực tiếp hỏi tới**.
+
+    Vì sao cần?
+    -------------
+    Dùng để **ưu tiên cạnh** khi cắt ngân sách context trong `fuse()`
+    (Phase 24): cạnh mang đáp án phải nằm **trước** các cạnh gia đình
+    chung chung, nếu không nó bị cắt oan.
+
+    Args:
+        question: Câu hỏi (chưa bỏ dấu).
+
+    Returns:
+        Tập khóa quan hệ (`sinh_nam`, `mat_nam`, `sinh_tai`, `mat_tai`).
+    """
+    text = _normalize(question)
+    found: set[str] = set()
+    for key, relation in QUESTION_RELATION_HINTS:
+        if key in text:
+            found.add(relation)
+    return found
+
 
 def question_asks_place(question: str) -> bool:
     """Kiểm tra câu hỏi có hỏi về **nơi sinh / nơi mất** hay không.
@@ -328,7 +377,10 @@ __all__ = [
     "MIN_ANCHOR_NAME_LEN",
     "PLACE_QUESTION_KEYS",
     "PLACE_RELATION_LABELS",
+    "QUESTION_RELATION_HINTS",
+    "YEAR_RELATIONS",
     "filter_edges_by_anchor",
     "is_chain_edge",
+    "question_asked_relations",
     "question_asks_place",
 ]

@@ -125,9 +125,20 @@ KG_SHARE_CAP_KG_FIRST = 0.35
 #: tự) ⇒ cap theo tỉ lệ sẽ bóp KG về ~600 ký tự ⇒ mất luôn quan hệ cần
 #: thiết ⇒ LLM trả "không có trong dữ liệu".
 #:
-#: Đo được: sàn 3.000 ký tự ⇒ giữ được **85/98** đáp án (`relational`+
-#: `multi_hop`) và **34/58** (`multi_turn`) — tốt nhất trong các ngưỡng đo.
-MIN_KG_CHARS_KG_FIRST = 3000
+#: Đo được (mô phỏng trên context Phase 22/23): sàn 3.000 ⇒ **85/98** đáp án
+#: (`relational`+`multi_hop`), **34/58** (`multi_turn`).
+#:
+#: D-172 (bổ sung 06/12/2026) — sàn **2.600**:
+#: --------------------------------------------
+#: Đo lại trên **context thật** của Phase 24 (không phải mô phỏng) ⇒ sàn 3.000
+#: cho KG share **36,5%** (`relational`+`multi_hop`) ⇒ **vượt** G24-1 (≤ 35%).
+#: Sàn 2.600 ⇒ **34,95%** ⇒ đạt G24-1 mà **không** mất đáp án nào
+#: (**69/75** giữ nguyên). Sàn 2.400 ⇒ mất thêm 1 đáp án (`q0050`) ⇒ không
+#: dùng.
+#:
+#: ⇒ Đổi 3.000 → **2.600**. Ảnh hưởng `multi_turn`: **0** câu (KG đã ngắn
+#: hơn sàn rồi) ⇒ không cần sinh lại câu nào của nhóm đó.
+MIN_KG_CHARS_KG_FIRST = 2600
 
 
 @dataclass
@@ -334,7 +345,11 @@ def _kg_char_size(edges: list[dict[str, Any]]) -> int:
     return total
 
 
-def _sort_edges_by_priority(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _sort_edges_by_priority(
+    edges: list[dict[str, Any]],
+    *,
+    question: str = "",
+) -> list[dict[str, Any]]:
     """Sắp cạnh KG theo **mức ưu tiên** (Phase 24).
 
     Vì sao cần sắp?
@@ -347,27 +362,37 @@ def _sort_edges_by_priority(edges: list[dict[str, Any]]) -> list[dict[str, Any]]
 
     1. **Cạnh chuỗi quan hệ** (`chain_2hop` / `chain_result` / `*_hop`) —
        mang **đáp án** của câu hỏi `multi_hop` (D-120).
-    2. **Cạnh quan hệ gia đình** (`cha_cua`, `me_cua`, `vo_cua`, `chong_cua`,
+    2. **Cạnh quan hệ mà câu hỏi hỏi trực tiếp** (`sinh năm`, `mất năm`,
+       `sinh tại`, `mất tại`) — đo được ở `q0039` ("Trịnh Doanh mất năm
+       nào?"): trước khi sửa, cạnh `mất năm → 1767` bị cắt oan vì các
+       cạnh gia đình chiếm ngân sách trước ⇒ LLM trả "Không có trong
+       dữ liệu." (judge 0/2, trong khi Phase 22 được 2/2).
+    3. **Cạnh quan hệ gia đình** (`cha_cua`, `me_cua`, `vo_cua`, `chong_cua`,
        `con_cua`, `anh_em_cua`…) — nhóm câu hỏi `relational` hỏi đúng nhóm
        này ("Ai là cha của X?") ⇒ cạnh này **thường là đáp án**.
-    3. Cạnh còn lại — giữ nguyên thứ tự gốc.
+    4. Cạnh còn lại — giữ nguyên thứ tự gốc.
 
     Args:
         edges: Danh sách cạnh.
+        question: Câu hỏi gốc (để biết câu hỏi **hỏi quan hệ nào**).
 
     Returns:
         Danh sách cạnh đã sắp xếp (mới — không sửa list gốc).
     """
     from src.qa.graph_context import FAMILY_CONTEXT_RELATIONS
-    from src.qa.kg_anchor_filter import is_chain_edge
+    from src.qa.kg_anchor_filter import is_chain_edge, question_asked_relations
+
+    asked = question_asked_relations(question) if question else set()
 
     def _rank(edge: dict[str, Any]) -> int:
         if is_chain_edge(edge):
             return 0
         relation = str(edge.get("relation") or "")
-        if relation in FAMILY_CONTEXT_RELATIONS:
+        if relation in asked:
             return 1
-        return 2
+        if relation in FAMILY_CONTEXT_RELATIONS:
+            return 2
+        return 3
 
     return sorted(edges, key=_rank)
 
@@ -378,6 +403,7 @@ def fuse(
     text_results: list[RetrievedChunk],
     graph: GraphContext | None,
     char_budget: int = 12000,
+    question: str = "",
 ) -> FusedContext:
     """Hợp nhất context văn bản + đồ thị theo chiến lược của ý định.
 
@@ -386,6 +412,8 @@ def fuse(
         text_results: Chunk đã truy xuất (từ `Retriever`).
         graph: Context KG (None nếu không có).
         char_budget: Ngân sách ký tự tổng.
+        question: Câu hỏi gốc — dùng để **ưu tiên cạnh KG** theo ý định
+            của câu hỏi (Phase 24, ví dụ `q0039`).
 
     Returns:
         `FusedContext`.
@@ -519,7 +547,7 @@ def fuse(
         # Đo được (offline, 156 câu `kg_first`): cap 0,35 + sàn 3.000 ký tự
         # giữ được **85/98** đáp án (`relational`+`multi_hop`) và **34/58**
         # (`multi_turn`).
-        edges = _sort_edges_by_priority(edges)
+        edges = _sort_edges_by_priority(edges, question=question)
     used_kg = 0
     kept_edges: list[dict[str, Any]] = []
     for edge in edges:
