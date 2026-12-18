@@ -2,6 +2,43 @@
 
 Tài liệu này là **hợp đồng dữ liệu** giữa pipeline, Neo4j, prompt LLM và UI. Mọi tên node/edge/property ở đây phải được dùng nhất quán ở tất cả nơi.
 
+## 0. Hiện trạng KG thực tế (Phase 25 — đo trên `data/`)
+
+| Hạng mục | Giá trị |
+|---|---|
+| Node | **19.548** (`graph.jsonl`) |
+| Cạnh | **13.379** (= `triples_merged.jsonl`, 13 trường/record) |
+| Validate | `scripts/validate_graph.py` **13/13 PASS**; nạp lại lần 2 = **+0/+0** (idempotent) |
+| Cạnh thiếu bằng chứng | **0** (100% có `evidence_sentence` + `source_url`) |
+| Quan hệ ngoài danh mục / trùng / self-loop | **0 / 0 / 0** |
+| Nhãn node có dùng | `Person`, `Dynasty`, `Event`, `Place`, `Title`, `Year`, `Article` (+ vài node `Entity` chưa phân loại: 162) |
+| `Conflict` (D6) | **Chưa triển khai** |
+
+**Phân bố cạnh theo quan hệ (thực tế):**
+
+| Quan hệ | Số cạnh | Quan hệ | Số cạnh |
+|---|---|---|---|
+| `sinh_tai` | 1.853 | `anh_em_cua` | 1.000 |
+| `chi_huy_tran` | 1.673 | `thuoc_trieu_dai` | 695 |
+| `cha_cua` | 1.189 | `dien_ra_tai` | 509 |
+| `mat_tai` | 1.144 | `ke_vi` | 328 |
+| `sinh_nam` | 1.126 | `tham_gia_tran` | 315 |
+| `mat_nam` | 1.059 | `me_cua` | 305 |
+| `vo_cua` | 1.045 | `chong_cua` | 62 |
+| `giu_chuc_vu` | 1.036 | `lap_ra` 22 · `dong_doi_tai` 12 · `danh_bai` 6 | |
+
+**Phân bố cạnh theo nguồn (`method`):** `infobox` 8.987 · `phobert_re` 2.378 · `distant_supervision` 1.187 · `rule` (đoạn dẫn) 686 · `llm` 141.
+⇒ Hơn 2/3 cạnh đến từ infobox ("đường sạch"); mô hình RE chỉ đóng góp ~18% sau lọc 4 lớp.
+
+**Khác biệt so với đặc tả bên dưới:**
+- Quy mô nhỏ hơn dự kiến nhiều (đặc tả: 50k–200k cạnh) vì bộ lọc loại 99% quan hệ do RE sinh (RE đo nghiêm F1 0,157).
+- `danh_bai` gần như trống (6 cạnh): Wikidata không có nguồn nhãn cho quan hệ này.
+- `vo_cua`/`chong_cua` bất cân xứng (1.045 vs 62) vì hướng phụ thuộc giới tính, mà corpus chỉ có ít entity gắn `gender`.
+- Quan hệ lưu **một chiều** (`cha_cua`: subject = cha, theo triển khai). Khi hỏi chiều ngược ("con của X") phải **đảo chiều ở tầng đọc** (D-118).
+- Thuộc tính `birth_year` chỉ có ở 721/11.021 node Person; quan hệ `sinh_nam`/`mat_nam` phủ tốt hơn (1.126/1.059) ⇒ truy vấn dùng `coalesce(thuộc_tính, quan_hệ)` (D-088).
+- Năm âm lịch không quy đổi (D-007): chỉ nhận diện `is_lunar`; 3 node có `birth_year > death_year` bị loại năm.
+- Ngoài KG chính còn tầng đọc lọc cạnh nhiễu (`src/graph/noise_filter.py`, `edge_quality.py`, `direction.py`) và lọc theo ngữ cảnh câu hỏi (`src/qa/context_filter.py`, `kg_anchor_filter.py`) — **không xoá dữ liệu trong Neo4j**.
+
 ---
 
 ## 1. Nhãn node

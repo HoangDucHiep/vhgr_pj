@@ -11,8 +11,8 @@
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Giai đoạn | **Đang triển khai** — Phase 1–17 trong khuôn khung mới (17/11/2026) |
-| Phase hiện tại | **Phase 16 — Đánh giá A vs B vs B− (LLM-judge)** ✅ đạt Gate (sau D-118) · **Phase 17 — Giao diện + đóng gói** |
+| Giai đoạn | **Phase 0–25 đã xong** (cập nhật 07/12/2026); đang ở giai đoạn tinh chỉnh chất lượng và chuẩn bị báo cáo |
+| Phase hiện tại | **Phase 25 — Chèn bài neo theo entity** ✅ 8/8 Gate (D-174). Phase 18–25 = các vòng đo và sửa chất lượng arm B; xem `docs/PROGRESS.md` |
 | Phase đã xong | 0 Bootstrap · 1 Lọc bài · 2 Làm sạch+tách câu · 3 Infobox · 4 Nhãn bạc NER · 5 Huấn luyện+suy luận NER · 6 Coreference · 7 Wikidata DS + tập train RE · 8 Mô hình RE + LLM + hợp nhất triple · 9 Entity linking · 10 Đồ thị + Neo4j · 11 Text-to-Cypher backend · 12 Giao diện web · **13 Sửa chất lượng nền tảng (linking exact-case, chiều đảo quan hệ, lọc nhiễu KG)** · **14 Vanilla RAG (chunking + embedding + BM25/dense/RRF + sinh câu trả lời)** · **15 Hybrid GraphRAG (KG template + intent + fusion + hội thoại)** |
 | Tài liệu | `docs/00` … `docs/09` (đã đánh số lại 13–17) · `docs/10-nhat-ky/` nhật ký triển khai chi tiết theo phase |
 | Môi trường | Python 3.12.3, Docker 29.9.2, Node 24.15, RAM 23GB, đĩa 2.5TB, **không GPU local** |
@@ -22,7 +22,7 @@
 | Kaggle | `KAGGLE_USERNAME=hoangduchiep` + `KAGGLE_KEY` trong `.env` ✅ (auth bằng `Authorization: Bearer`) — ⚠️ CLI ≥ 2.2: `~/.kaggle/access_token` **đè** env ⇒ phải `env -u KAGGLE_USERNAME -u KAGGLE_KEY KAGGLE_API_TOKEN=<tok>` (D-089) |
 | API key | `GEMINI_API_KEY`, `GROQ_API_KEY` trong `.env` ✅ |
 | Test | `pytest -q tests/` → **779 passed** (Phase 13 thêm 19 regression; Phase 14/15 thêm test chunking/retriever/hybrid; Phase 16 thêm test eval + chiều KG) |
-| Số liệu hiện tại | 2.441 bài · 186.960 câu · **65.608 chunk** (1 đoạn = 1 chunk; kế hoạch ghi 101.628 — thực tế thấp hơn vì `min_chars=40` loại đoạn stub, xem `reports/deviations.md` D-105) · **65.608 chunk đã embed** (MiniLM-L12, 384-dim float16) · 10.078 triple infobox · **13.379** triple hợp nhất (13 trường) · KG **19.548 node / 13.379 edge** · bộ đánh giá **247 câu / 5 dạng** (`data/eval/qa_rag_250.jsonl`) |
+| Số liệu hiện tại | 2.441 bài · 186.960 câu · **65.608 chunk** (1 đoạn = 1 chunk; 101.628 là số *đoạn* ở Phase 2, xem D-105) · **65.608 chunk đã embed** (MiniLM-L12, 384-dim float16) · 10.078 triple infobox · **13.379** triple hợp nhất (13 trường) · KG **19.548 node / 13.379 edge** · bộ đánh giá **247 câu / 5 dạng** (`data/eval/qa_rag_250.jsonl`) |
 | Kết quả benchmark (247 câu × 3 arm) | `correctness`: A **1,1619** · B **1,5506** · B− **1,1700** (Δ B vs A = **+0,3887**) · `faithfulness_rate`: A 0,9109 · B **0,9150** · B− 0,9231 (✅ ≥ 0,90) · `citation_precision`: B **0,8275** |
 
 ## 2. Quyết định đã chốt (KHÔNG đổi nếu không có lý do ghi vào DECISIONS.md)
